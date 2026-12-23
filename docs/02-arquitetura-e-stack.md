@@ -178,13 +178,14 @@ Um dos principais requisitos do projeto é você e seus amigos **baixarem e usar
 3. **Atualizações sem mandar novo `.apk` (EAS Update — OTA Free):**
    - O plano gratuito da Expo oferece **atualizações OTA (Over-The-Air) grátis para até 1.000 usuários ativos/mês**. Sempre que corrigirmos bugs de interface ou adicionarmos telas/jogos em JS/TS, o app dos amigos atualiza automaticamente ao abrir.
 
-### 8.2 Para Amigos com iPhone (iOS) — Zero Custo via Expo Web / PWA
-- **Transparência técnica:** A Apple não permite gerar nem instalar arquivos `.ipa` ou usar TestFlight em iPhones de terceiros sem pagar uma conta Apple Developer (**US$ 99/ano**).
-- **Solução R$ 0,00 que funciona na prática:** Como o **Expo** compila a mesma base React Native + TypeScript para **Web / PWA**, hospedamos o app gratuitamente na Vercel/Cloudflare Pages:
-  1. O amigo com iPhone abre o link ou lê o **QR Code da sala** diretamente no Safari.
-  2. Ele pode tocar em **Compartilhar -> Adicionar à Tela de Início** para instalar como **PWA** (fica com o ícone do NaRoda na tela inicial do iPhone e abre em tela cheia, igual a um app nativo).
-  3. Esse iPhone conecta no **mesmo servidor Socket.IO** e joga em tempo real lado a lado na mesma sala com os amigos que instalaram o `.apk` no Android.
+### 8.2 Para Quem Prefere Jogar Online no Navegador (Android, iPhone ou PC) — Zero Custo via Expo Web / PWA
+- **Não serve apenas para iPhone:** qualquer pessoa que não quiser baixar o `.apk` (inclusive no Android ou computador) pode jogar diretamente pelo navegador em `https://rafaelviana-dev.github.io/naroda-app` (GitHub Pages).
+- **Transparência técnica (iOS):** a Apple não permite gerar nem instalar arquivos `.ipa` ou usar TestFlight em iPhones de terceiros sem pagar uma conta Apple Developer (**US$ 99/ano**), então a versão Web/PWA também resolve 100% do acesso no iPhone.
+- **Como funciona na prática:** como o **Expo** compila a mesma base React Native + TypeScript para **Web / PWA**, basta abrir o link:
+  1. O jogador abre o site ou lê o **QR Code da sala** diretamente no navegador (Chrome, Safari, etc.) — sem baixar nada.
+  2. Opcionalmente, pode tocar em **Compartilhar -> Adicionar à Tela de Início** (iPhone) ou **Instalar aplicativo** (Android) para fixar como **PWA** em tela cheia e continuar usando os modos de 1 celular offline.
+  3. Quem está no navegador conecta no **mesmo servidor Socket.IO** e joga em tempo real lado a lado na mesma sala com quem instalou o `.apk` no Android.
 
 > **Resumo para o grupo de amigos:**  
-> - **Android:** Baixa e instala o `.apk` direto pelo link/QR Code (funciona online e offline).  
-> - **iPhone:** Abre pelo Safari via link/QR Code e fixa na tela inicial como PWA — joga junto na mesma sala em tempo real, sem pagar nada à Apple.
+> - **Prefere instalar (Android):** baixa e instala o `NaRoda.apk` direto pelo link/QR Code (funciona online e offline, com sensor de inclinação no *Quem Sou Eu?*).  
+> - **Não quer baixar nada (Android, iPhone ou PC):** abre o link/QR Code direto no navegador (`https://rafaelviana-dev.github.io/naroda-app`) — pode fixar na tela inicial como PWA e joga junto na mesma sala em tempo real com quem usa o `.apk`.

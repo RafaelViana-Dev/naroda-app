@@ -99,19 +99,18 @@ pnpm --filter @naroda/api build      # Build de produção NestJS
    - **Health Check Path:** `/api/health`
    - **Env Vars:** `DATABASE_URL` (do Neon), `PORT=3333`, `CORS_ORIGIN=*` (ou domínio do seu PWA).
 
-### 5.3 Web / PWA para Amigos com iPhone — **Vercel ou Cloudflare Pages (Free)**
-1. Configure a variável `EXPO_PUBLIC_API_URL=https://<seu-servico>.onrender.com`.
-2. **Build Command:** `pnpm install && pnpm --filter @naroda/shared build && pnpm --filter @naroda/mobile exec expo export --platform web --output-dir dist`
-3. **Output Directory:** `apps/mobile/dist`.
-4. Amigos com iPhone abrem a URL no Safari e tocam em **Compartilhar -> Adicionar à Tela de Início**.
+### 5.3 Web / PWA para Jogar Online sem Baixar APK — **GitHub Pages (Free)**
+O workflow `.github/workflows/deploy-web-pwa.yml` publica automaticamente a versão Web/PWA a cada `git push` na branch `main` em:
+- **URL pública:** `https://rafaelviana-dev.github.io/naroda-app`
+- **Para quem serve:** qualquer pessoa no **Android, iPhone ou computador** que não quiser baixar o `.apk` joga direto pelo navegador (e na mesma sala multiplayer com quem instalou o `.apk`).
+- **Offline via PWA:** o build gera `sw.js` e `404.html` (`scripts/postprocess-pwa.mjs`), permitindo fixar o app na tela inicial (*Compartilhar -> Adicionar à Tela de Início* no iPhone ou *Instalar aplicativo* no Android) e jogar os modos de 1 celular offline após o primeiro acesso.
+- **API customizada:** para apontar para uma URL do Render diferente da padrão (`https://naroda-api.onrender.com`), configure a variável `EXPO_PUBLIC_API_URL` em *Settings -> Secrets and variables -> Actions -> Variables* (ou cole no ícone de engrenagem dentro do próprio app).
 
-### 5.4 APK Android para Você e Seus Amigos — **EAS Build (Free) + GitHub Releases**
-O arquivo `apps/mobile/eas.json` já vem pronto com `"buildType": "apk"` no perfil `preview`:
-```bash
-cd apps/mobile
-npx eas-cli login
-npx eas-cli build -p android --profile preview
-```
-1. Baixe o `.apk` gerado no link da Expo (15 builds Android grátis por mês sem cartão e sem conta Google Play).
-2. Suba o arquivo em uma **Release no GitHub** (`NaRoda-v1.0.0.apk`) e compartilhe o link/QR Code no grupo do WhatsApp!
-3. *(Opcional sem gastar novo `.apk`)*: Use `npx eas-cli update --branch preview` para enviar melhorias JS/TS direto aos celulares já instalados.
+### 5.4 APK Android (Opcional) — **GitHub Actions + GitHub Releases (Free)**
+Para quem prefere baixar e instalar o aplicativo nativo no Android (com acesso ao sensor de inclinação no *Quem Sou Eu?* e uso offline imediato):
+- **Download fixo da última versão:** `releases/latest/download/NaRoda.apk`
+- **Como gerar uma nova versão (`.github/workflows/build-android-apk.yml`):** o build do APK **não roda mais em todo `git push` na `main`**, mantendo o deploy da página Web/PWA rápido. Para gerar um novo `.apk`, dispare sob demanda por:
+  - **GitHub Actions -> Gerar APK Android (NaRoda) -> Run workflow**; ou
+  - **Tag de versão:** `git tag v1.1.0 && git push origin v1.1.0`
+- O workflow usa cache do Gradle (`gradle/actions/setup-gradle@v6`) e compila apenas `arm64-v8a,armeabi-v7a` para reduzir tempo de build e tamanho do arquivo.
+- *(Alternativa via EAS Build)*: `apps/mobile/eas.json` também traz o perfil `preview` configurado com `"buildType": "apk"` (limite de 15 builds grátis/mês na Expo).

@@ -42,6 +42,11 @@ O celular não é o centro das atenções: ele atua apenas como **baralho, cron�
    - Nenhum jogo, baralho básico ou funcionalidade essencial pode ficar atrás de paywall.
    - Sem anúncios invasivos interrompendo cronômetros ou momentos decisivos da partida.
 
+7. **Jogue Online no Navegador ou Instalado via APK**
+   - **Online no navegador (Web/PWA):** qualquer pessoa — no Android, iPhone ou computador — pode abrir o link (`https://rafaelviana-dev.github.io/naroda-app`) ou ler o QR Code e jogar na hora, sem baixar o `.apk`. Depois do primeiro acesso, também dá para fixar na tela inicial como PWA e jogar os modos de 1 celular offline.
+   - **App Android (`NaRoda.apk`):** opção para quem prefere o aplicativo nativo instalado no celular, com uso offline imediato e acesso ao sensor de inclinação no *Quem Sou Eu?*.
+   - **Mesma sala em tempo real:** quem entra pelo navegador e quem usa o `.apk` jogam juntos na mesma sala multiplayer sem nenhuma diferença de regra.
+
 ---
 
 ## 3. Modos de Dinâmica Suportados
