@@ -11,9 +11,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WhoAmICardItem, fisherYatesShuffle } from '@naroda/shared';
+import { Icon } from '../../src/components/Icon';
 import { NarodaButton } from '../../src/components/NarodaButton';
+import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { useCatalogStore } from '../../src/stores/useCatalogStore';
-import { COLORS, FONTS, RADII, SPACING } from '../../src/theme/tokens';
+import { COLORS, FONT_FAMILY, FONTS, RADII, SPACING } from '../../src/theme/tokens';
 import {
   activateKeepAwakeSafe,
   deactivateKeepAwakeSafe,
@@ -38,6 +40,11 @@ interface RoundCardResult {
 }
 
 const DURATIONS = [60, 90, 120] as const;
+
+function getDeckAccent(colorHex: string): string {
+  // Evita violeta do catálogo na interface quente do NaRoda
+  return colorHex.toUpperCase() === '#8B5CF6' ? '#C87D4B' : colorHex;
+}
 
 export default function WhoAmIScreen() {
   const catalog = useCatalogStore((s) => s.catalog);
@@ -188,7 +195,6 @@ export default function WhoAmIScreen() {
       Accelerometer.setUpdateInterval(120);
       sub = Accelerometer.addListener(({ x, z }) => {
         if (phaseRef.current === 'FOREHEAD_WAIT') {
-          // Celular posicionado verticalmente na testa (~75° a 105°)
           if (Math.abs(z) < 0.35 && Math.abs(x) > 0.72) {
             setCountdown(3);
             setPhase('COUNTDOWN');
@@ -198,7 +204,6 @@ export default function WhoAmIScreen() {
 
         if (Date.now() < cooldownUntilRef.current) return;
 
-        // Retorna à zona neutra antes de aceitar nova inclinação
         if (Math.abs(z) < 0.32) {
           needsNeutralRef.current = false;
           return;
@@ -206,9 +211,9 @@ export default function WhoAmIScreen() {
 
         if (phaseRef.current === 'PLAYING' && !needsNeutralRef.current) {
           if (z < -0.68) {
-            recordOutcome(true); // Inclinou para baixo -> Acertou
+            recordOutcome(true);
           } else if (z > 0.68) {
-            recordOutcome(false); // Inclinou para cima -> Passou
+            recordOutcome(false);
           }
         }
       });
@@ -245,6 +250,7 @@ export default function WhoAmIScreen() {
   };
 
   const totalHits = results.filter((r) => r.hit).length;
+  const progressPct = Math.max(0, Math.min(100, (timeLeft / durationSec) * 100));
 
   // ==========================================
   // Fases de Tela Cheia (Paisagem)
@@ -252,29 +258,32 @@ export default function WhoAmIScreen() {
   if (phase === 'FOREHEAD_WAIT') {
     return (
       <View style={[styles.arena, { backgroundColor: COLORS.bgPrimary }]}>
-        <Text style={styles.arenaEmoji}>📱</Text>
+        <View style={styles.arenaIconWell}>
+          <Icon name="smartphone" size={38} color={COLORS.gameWhoAmI} strokeWidth={1.6} />
+        </View>
         <Text style={styles.arenaTitle}>Coloque o celular na testa</Text>
         <Text style={styles.arenaSub}>
-          Tela virada para a roda. Incline para BAIXO se acertar ou para CIMA para passar.
+          Tela virada para a roda. Incline para baixo quando acertar ou para cima para passar.
         </Text>
         <NarodaButton
-          label="Começar agora (3, 2, 1)"
+          label="Começar rodada"
           accentColor={COLORS.gameWhoAmI}
           onPress={() => {
             setCountdown(3);
             setPhase('COUNTDOWN');
           }}
-          style={{ marginTop: SPACING.xl, minWidth: 260 }}
+          style={{ marginTop: SPACING.xxl, minWidth: 240 }}
         />
         <NarodaButton
           label="Cancelar"
           variant="ghost"
+          size="sm"
           onPress={() => {
             deactivateKeepAwakeSafe();
             void lockPortraitSafe();
             setPhase('SETUP');
           }}
-          style={{ marginTop: SPACING.sm }}
+          style={{ marginTop: SPACING.sm, minWidth: 160 }}
         />
       </View>
     );
@@ -297,7 +306,7 @@ export default function WhoAmIScreen() {
           { backgroundColor: isHit ? COLORS.success : COLORS.warning },
         ]}
       >
-        <Text style={styles.flashText}>{isHit ? 'ACERTOU! +1' : 'PASSOU!'}</Text>
+        <Text style={styles.flashText}>{isHit ? 'ACERTOU +1' : 'PASSOU'}</Text>
       </View>
     );
   }
@@ -305,18 +314,33 @@ export default function WhoAmIScreen() {
   if (phase === 'PLAYING') {
     return (
       <View style={styles.playingArena}>
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${progressPct}%`,
+                backgroundColor: timeLeft <= 10 ? COLORS.danger : COLORS.gameWhoAmI,
+              },
+            ]}
+          />
+        </View>
+
         <Pressable
           onPress={() => recordOutcome(false)}
           style={styles.touchZoneLeft}
         >
-          <Text style={styles.zoneHint}>⏭️ PASSAR</Text>
+          <View style={styles.zoneLabel}>
+            <Icon name="arrow-left" size={16} color={COLORS.textMuted} />
+            <Text style={styles.zoneHint}>Passar</Text>
+          </View>
         </Pressable>
 
         <View style={styles.playingCenter} pointerEvents="none">
           <Text
             style={[
               styles.timerBadge,
-              timeLeft <= 10 && { color: COLORS.gameImpostor },
+              timeLeft <= 10 && { color: COLORS.danger },
             ]}
           >
             {timeLeft}s
@@ -331,10 +355,16 @@ export default function WhoAmIScreen() {
           onPress={() => recordOutcome(true)}
           style={styles.touchZoneRight}
         >
-          <Text style={styles.zoneHint}>✅ ACERTOU</Text>
+          <View style={styles.zoneLabel}>
+            <Text style={styles.zoneHint}>Acertou</Text>
+            <Icon name="check" size={16} color={COLORS.textMuted} />
+          </View>
         </Pressable>
 
-        <Pressable onPress={finishRound} style={styles.endEarlyBtn}>
+        <Pressable
+          onPress={finishRound}
+          style={({ pressed }) => [styles.endEarlyBtn, pressed && { opacity: 0.75 }]}
+        >
           <Text style={styles.endEarlyText}>Encerrar</Text>
         </Pressable>
       </View>
@@ -348,10 +378,13 @@ export default function WhoAmIScreen() {
     return (
       <SafeAreaView style={styles.safe}>
         <ScrollView contentContainerStyle={styles.container}>
-          <Text style={styles.summaryKicker}>FIM DA RODADA</Text>
-          <Text style={styles.summaryScore}>{totalHits} acertos!</Text>
+          <ScreenHeader onBack={() => router.replace('/')} backLabel="Início" rightText="Fim da rodada" />
+
+          <Text style={styles.summaryScore}>
+            {totalHits} {totalHits === 1 ? 'acerto' : 'acertos'}
+          </Text>
           <Text style={styles.summaryHint}>
-            Toque em qualquer palavra abaixo para corrigir manualmente se o sensor errou.
+            Toque em qualquer palavra para corrigir o resultado manualmente.
           </Text>
 
           <View style={styles.resultsList}>
@@ -362,40 +395,49 @@ export default function WhoAmIScreen() {
                 <Pressable
                   key={`${item.card.id}-${idx}`}
                   onPress={() => toggleResultHit(idx)}
-                  style={[
+                  style={({ pressed }) => [
                     styles.resultRow,
-                    { borderColor: item.hit ? COLORS.success : COLORS.warning },
+                    pressed && { opacity: 0.8 },
                   ]}
                 >
                   <Text style={styles.resultWord}>{item.card.text}</Text>
-                  <Text
-                    style={[
-                      styles.resultBadge,
-                      { color: item.hit ? COLORS.success : COLORS.warning },
-                    ]}
-                  >
-                    {item.hit ? '✅ Acertou' : '⏭️ Passou'}
-                  </Text>
+                  <View style={styles.resultStatus}>
+                    <Icon
+                      name={item.hit ? 'check' : 'arrow-right'}
+                      size={16}
+                      color={item.hit ? COLORS.success : COLORS.warning}
+                      strokeWidth={2.2}
+                    />
+                    <Text
+                      style={[
+                        styles.resultBadge,
+                        { color: item.hit ? COLORS.success : COLORS.warning },
+                      ]}
+                    >
+                      {item.hit ? 'Acertou' : 'Passou'}
+                    </Text>
+                  </View>
                 </Pressable>
               ))
             )}
           </View>
 
           <NarodaButton
-            label="Próxima Rodada"
+            label="Próxima rodada"
             accentColor={COLORS.gameWhoAmI}
             onPress={handlePrepareRound}
-            style={{ marginTop: SPACING.xl }}
+            style={{ marginTop: SPACING.xxl }}
           />
           <NarodaButton
-            label="Trocar Baralho"
+            label="Trocar baralho"
             variant="secondary"
             onPress={() => setPhase('SETUP')}
             style={{ marginTop: SPACING.sm }}
           />
           <NarodaButton
-            label="Voltar ao Início"
+            label="Voltar ao início"
             variant="ghost"
+            size="sm"
             onPress={() => router.replace('/')}
             style={{ marginTop: SPACING.xs }}
           />
@@ -410,32 +452,43 @@ export default function WhoAmIScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backText}>← Voltar</Text>
-          </Pressable>
-          <Text style={styles.offlineBadge}>OFFLINE • 1 CELULAR</Text>
-        </View>
+        <ScreenHeader onBack={() => router.back()} rightText="1 celular · Offline" />
 
-        <Text style={styles.pageTitle}>🎭 Quem Sou Eu?</Text>
+        <Text style={styles.pageTitle}>Quem Sou Eu?</Text>
         <Text style={styles.pageSub}>
-          Escolha um ou mais baralhos e o tempo da rodada.
+          Escolha os baralhos e o tempo da rodada.
         </Text>
 
         <Text style={styles.sectionLabel}>Baralhos</Text>
         <View style={styles.deckGrid}>
           {decks.map((deck) => {
             const active = selectedDeckIds.includes(deck.id);
+            const accent = getDeckAccent(deck.colorHex);
+            const isBrFlagOnWeb = Platform.OS === 'web' && deck.slug === 'cultura-resenha-br';
             return (
               <Pressable
                 key={deck.id}
                 onPress={() => toggleDeck(deck.id)}
-                style={[
+                style={({ pressed }) => [
                   styles.deckCard,
-                  active && { borderColor: deck.colorHex, backgroundColor: COLORS.bgElevated },
+                  active && [styles.deckCardActive, { borderLeftColor: accent }],
+                  pressed && { opacity: 0.85 },
                 ]}
               >
-                <Text style={styles.deckEmoji}>{deck.emoji}</Text>
+                <View style={styles.deckTop}>
+                  {isBrFlagOnWeb ? (
+                    <View style={styles.flagBadge}>
+                      <Text style={styles.flagBadgeText}>BR</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.deckEmoji}>{deck.emoji}</Text>
+                  )}
+                  {active ? (
+                    <View style={styles.deckCheck}>
+                      <Icon name="check" size={12} color={COLORS.paperInk} strokeWidth={2.6} />
+                    </View>
+                  ) : null}
+                </View>
                 <Text style={styles.deckName}>{deck.name}</Text>
                 <Text style={styles.deckCount}>{deck.cards.length} cartas</Text>
               </Pressable>
@@ -443,20 +496,22 @@ export default function WhoAmIScreen() {
           })}
         </View>
 
-        <Text style={styles.sectionLabel}>Tempo da Rodada</Text>
+        <Text style={styles.sectionLabel}>Tempo da rodada</Text>
         <View style={styles.rowGap}>
-          {DURATIONS.map((sec) => (
-            <Pressable
-              key={sec}
-              onPress={() => setDurationSec(sec)}
-              style={[
-                styles.chip,
-                durationSec === sec && styles.chipActive,
-              ]}
-            >
-              <Text style={styles.chipText}>{sec}s</Text>
-            </Pressable>
-          ))}
+          {DURATIONS.map((sec) => {
+            const active = durationSec === sec;
+            return (
+              <Pressable
+                key={sec}
+                onPress={() => setDurationSec(sec)}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {sec}s
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         <Text style={styles.sectionLabel}>Controles</Text>
@@ -465,19 +520,24 @@ export default function WhoAmIScreen() {
             onPress={() => setSensorEnabled(true)}
             style={[styles.chip, sensorEnabled && styles.chipActive]}
           >
-            <Text style={styles.chipText}>Sensor + Toque</Text>
+            <Text style={[styles.chipText, sensorEnabled && styles.chipTextActive]}>
+              Sensor e toque
+            </Text>
           </Pressable>
           <Pressable
             onPress={() => setSensorEnabled(false)}
             style={[styles.chip, !sensorEnabled && styles.chipActive]}
           >
-            <Text style={styles.chipText}>Somente Toque</Text>
+            <Text style={[styles.chipText, !sensorEnabled && styles.chipTextActive]}>
+              Somente toque
+            </Text>
           </Pressable>
         </View>
 
         <NarodaButton
-          label="Preparar Rodada"
+          label="Preparar rodada"
           accentColor={COLORS.gameWhoAmI}
+          iconRight="arrow-right"
           onPress={handlePrepareRound}
           style={{ marginTop: SPACING.xxl }}
         />
@@ -489,69 +549,127 @@ export default function WhoAmIScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bgPrimary },
   container: {
-    padding: SPACING.xl,
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.xl,
     paddingBottom: SPACING.xxxl,
-    maxWidth: 640,
+    maxWidth: 680,
     width: '100%',
     alignSelf: 'center',
   },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: SPACING.md,
-  },
-  backBtn: { paddingVertical: 6 },
-  backText: { color: COLORS.textSecondary, fontSize: 15, fontWeight: '700' },
-  offlineBadge: {
-    color: COLORS.success,
-    backgroundColor: COLORS.successSoft,
-    fontSize: 11,
+  pageTitle: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.textPrimary,
+    fontSize: 32,
     fontWeight: '800',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADII.pill,
+    letterSpacing: -0.7,
   },
-  pageTitle: { color: COLORS.textPrimary, fontSize: 28, fontWeight: '900' },
-  pageSub: { color: COLORS.textSecondary, fontSize: 15, marginTop: 4, marginBottom: SPACING.xl },
-  sectionLabel: {
+  pageSub: {
+    fontFamily: FONT_FAMILY.body,
     color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginTop: SPACING.lg,
+    fontSize: 15,
+    marginTop: 4,
+    marginBottom: SPACING.lg,
+  },
+  sectionLabel: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: SPACING.xl,
     marginBottom: SPACING.sm,
   },
-  deckGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm },
+  deckGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
   deckCard: {
     width: '48%',
+    flexGrow: 1,
+    minWidth: 148,
     backgroundColor: COLORS.bgCard,
     borderRadius: RADII.md,
-    borderWidth: 2,
+    borderWidth: 1,
     borderColor: COLORS.border,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.border,
     padding: SPACING.md,
   },
-  deckEmoji: { fontSize: 28, marginBottom: 4 },
-  deckName: { color: COLORS.textPrimary, fontSize: 15, fontWeight: '800' },
-  deckCount: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
+  deckCardActive: {
+    backgroundColor: COLORS.bgElevated,
+    borderColor: COLORS.borderStrong,
+  },
+  deckTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    minHeight: 28,
+  },
+  deckEmoji: { fontSize: 22 },
+  flagBadge: {
+    backgroundColor: COLORS.bgSubtle,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  flagBadgeText: {
+    fontFamily: FONT_FAMILY.mono,
+    color: COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  deckCheck: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: COLORS.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deckName: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  deckCount: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textMuted,
+    fontSize: 12,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
   rowGap: { flexDirection: 'row', gap: SPACING.sm },
   chip: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: RADII.md,
+    minHeight: 46,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.bgCard,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: SPACING.md,
   },
   chipActive: {
-    borderColor: COLORS.gameWhoAmI,
-    backgroundColor: COLORS.warningSoft,
+    borderColor: COLORS.paper,
+    backgroundColor: COLORS.paper,
   },
-  chipText: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '800' },
+  chipText: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 14,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  chipTextActive: {
+    color: COLORS.paperInk,
+    fontWeight: '700',
+  },
 
   arena: {
     flex: 1,
@@ -559,23 +677,68 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: SPACING.xxl,
   },
-  arenaEmoji: { fontSize: 56, marginBottom: SPACING.md },
-  arenaTitle: { color: COLORS.textPrimary, fontSize: 30, fontWeight: '900', textAlign: 'center' },
+  arenaIconWell: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: COLORS.bgCard,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: SPACING.xl,
+  },
+  arenaTitle: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.textPrimary,
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+    textAlign: 'center',
+  },
   arenaSub: {
+    fontFamily: FONT_FAMILY.body,
     color: COLORS.textSecondary,
-    fontSize: 17,
+    fontSize: 16,
+    lineHeight: 23,
     textAlign: 'center',
     marginTop: SPACING.sm,
-    maxWidth: 500,
+    maxWidth: 460,
   },
-  countdownText: { color: '#0D0F17', fontSize: 110, fontWeight: '900' },
-  flashText: { color: '#FFFFFF', fontSize: 48, fontWeight: '900', textAlign: 'center' },
+  countdownText: {
+    fontFamily: FONT_FAMILY.display,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.bgPrimary,
+    fontSize: 120,
+    fontWeight: '800',
+    letterSpacing: -2,
+  },
+  flashText: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.bgPrimary,
+    fontSize: 48,
+    fontWeight: '800',
+    letterSpacing: -1,
+    textAlign: 'center',
+  },
 
   playingArena: {
     flex: 1,
     backgroundColor: COLORS.bgPrimary,
     flexDirection: 'row',
     position: 'relative',
+  },
+  progressTrack: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 4,
+    backgroundColor: COLORS.bgElevated,
+    zIndex: 2,
+  },
+  progressFill: {
+    height: 4,
   },
   touchZoneLeft: {
     flex: 1,
@@ -589,10 +752,16 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     padding: SPACING.xl,
   },
+  zoneLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   zoneHint: {
+    fontFamily: FONT_FAMILY.body,
     color: COLORS.textMuted,
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   playingCenter: {
     position: 'absolute',
@@ -605,48 +774,101 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xxl,
   },
   timerBadge: {
+    fontFamily: FONT_FAMILY.mono,
+    fontVariant: ['tabular-nums'],
     color: COLORS.gameWhoAmI,
-    fontSize: 28,
-    fontWeight: '900',
+    fontSize: 26,
+    fontWeight: '800',
     marginBottom: SPACING.md,
   },
   foreheadWord: {
+    fontFamily: FONT_FAMILY.display,
     color: COLORS.textPrimary,
     fontSize: FONTS.foreheadWord,
-    fontWeight: '900',
+    fontWeight: '800',
+    letterSpacing: -1,
     textAlign: 'center',
   },
   scoreMini: {
+    fontFamily: FONT_FAMILY.body,
+    fontVariant: ['tabular-nums'],
     color: COLORS.textSecondary,
-    fontSize: 16,
-    fontWeight: '700',
-    marginTop: SPACING.md,
+    fontSize: 15,
+    fontWeight: '600',
+    marginTop: SPACING.lg,
   },
   endEarlyBtn: {
     position: 'absolute',
     top: SPACING.lg,
     right: SPACING.lg,
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xs,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.bgElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
-  endEarlyText: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '700' },
+  endEarlyText: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
 
-  summaryKicker: { color: COLORS.gameWhoAmI, fontSize: 13, fontWeight: '800', letterSpacing: 1.5 },
-  summaryScore: { color: COLORS.textPrimary, fontSize: 38, fontWeight: '900', marginTop: 4 },
-  summaryHint: { color: COLORS.textSecondary, fontSize: 14, marginTop: 4, marginBottom: SPACING.lg },
-  resultsList: { gap: SPACING.sm },
-  emptyText: { color: COLORS.textMuted, fontSize: 15, textAlign: 'center', paddingVertical: 20 },
+  summaryScore: {
+    fontFamily: FONT_FAMILY.display,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.textPrimary,
+    fontSize: 42,
+    fontWeight: '800',
+    letterSpacing: -1,
+  },
+  summaryHint: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 15,
+    marginTop: 4,
+    marginBottom: SPACING.xl,
+  },
+  resultsList: {
+    backgroundColor: COLORS.bgCard,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: 'hidden',
+  },
+  emptyText: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textMuted,
+    fontSize: 15,
+    textAlign: 'center',
+    paddingVertical: SPACING.xxl,
+  },
   resultRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: COLORS.bgCard,
-    borderRadius: RADII.md,
-    borderWidth: 1.5,
-    padding: SPACING.lg,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
   },
-  resultWord: { color: COLORS.textPrimary, fontSize: 18, fontWeight: '800', flex: 1 },
-  resultBadge: { fontSize: 14, fontWeight: '800' },
+  resultWord: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: '600',
+    flex: 1,
+    paddingRight: SPACING.md,
+  },
+  resultStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  resultBadge: {
+    fontFamily: FONT_FAMILY.body,
+    fontSize: 14,
+    fontWeight: '700',
+  },
 });

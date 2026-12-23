@@ -1,28 +1,61 @@
+import { Platform } from 'react-native';
+
 export const COLORS = {
-  bgPrimary: '#0D0F17',
-  bgCard: '#171A29',
-  bgElevated: '#22273B',
-  border: '#2F3651',
-  textPrimary: '#F8FAFC',
-  textSecondary: '#94A3B8',
-  textMuted: '#64748B',
+  bgPrimary: '#0E0C0A',
+  bgCard: '#171411',
+  bgElevated: '#211D18',
+  bgSubtle: '#2C2620',
 
-  brandPrimary: '#FF6B35',
-  brandSecondary: '#8B5CF6',
+  border: 'rgba(245, 239, 230, 0.10)',
+  borderStrong: 'rgba(245, 239, 230, 0.20)',
 
-  gameWhoAmI: '#F59E0B',
-  gameImpostor: '#EF4444',
-  gameAdedonha: '#06B6D4',
+  paper: '#F4EDE2',
+  paperMuted: '#E6DCCB',
+  paperBorder: 'rgba(23, 20, 17, 0.14)',
+  paperInk: '#171411',
+  paperInkSecondary: '#5B5146',
 
-  success: '#16A34A',
-  successSoft: 'rgba(22, 163, 74, 0.16)',
-  warning: '#D97706',
-  warningSoft: 'rgba(217, 119, 6, 0.16)',
-  danger: '#DC2626',
-  dangerSoft: 'rgba(220, 38, 38, 0.16)',
-  infoSoft: 'rgba(6, 182, 212, 0.16)',
-  brandSoft: 'rgba(255, 107, 53, 0.16)',
-  purpleSoft: 'rgba(139, 92, 246, 0.16)',
+  textPrimary: '#F5EFE6',
+  textSecondary: '#B8ADA0',
+  textMuted: '#8D8174',
+
+  brandPrimary: '#E85D2A',
+  brandPressed: '#C94B1D',
+  brandInk: '#FFF9F5',
+  brandSoft: 'rgba(232, 93, 42, 0.14)',
+
+  brandSecondary: '#E09F3E',
+
+  gameWhoAmI: '#E09F3E',
+  gameImpostor: '#D9463E',
+  gameAdedonha: '#2A9D8F',
+  impostorSurface: '#281211',
+
+  success: '#3D9970',
+  successSoft: 'rgba(61, 153, 112, 0.16)',
+  warning: '#D98A2B',
+  warningSoft: 'rgba(217, 138, 43, 0.16)',
+  danger: '#D9463E',
+  dangerSoft: 'rgba(217, 70, 62, 0.16)',
+  infoSoft: 'rgba(42, 157, 143, 0.16)',
+  ochreSoft: 'rgba(224, 159, 62, 0.16)',
+} as const;
+
+export const FONT_FAMILY = {
+  display: Platform.select({
+    web: '"Bricolage Grotesque", "Onest", system-ui, -apple-system, sans-serif',
+    default: undefined,
+  }),
+  body: Platform.select({
+    web: '"Onest", system-ui, -apple-system, sans-serif',
+    default: undefined,
+  }),
+  mono: Platform.select({
+    ios: 'Menlo',
+    android: 'monospace',
+    web: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    default: 'monospace',
+  }),
 } as const;
 
 export const SPACING = {
@@ -36,18 +69,20 @@ export const SPACING = {
 } as const;
 
 export const RADII = {
+  xs: 8,
   sm: 12,
   md: 16,
   lg: 22,
+  xl: 28,
   pill: 999,
 } as const;
 
 export const FONTS = {
-  foreheadWord: 52,
-  heroLetter: 64,
-  roomCode: 30,
-  titleLg: 26,
-  titleMd: 20,
-  body: 16,
+  foreheadWord: 56,
+  heroLetter: 72,
+  roomCode: 34,
+  titleLg: 28,
+  titleMd: 22,
+  body: 15,
   caption: 13,
 } as const;

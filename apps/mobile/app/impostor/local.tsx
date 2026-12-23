@@ -16,12 +16,14 @@ import {
   fisherYatesShuffle,
   getImpostorCountBounds,
 } from '@naroda/shared';
+import { Icon } from '../../src/components/Icon';
 import { NarodaButton } from '../../src/components/NarodaButton';
 import { PassPhoneGate } from '../../src/components/PassPhoneGate';
 import { PressHoldCard } from '../../src/components/PressHoldCard';
+import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { useCatalogStore } from '../../src/stores/useCatalogStore';
 import { useProfileStore } from '../../src/stores/useProfileStore';
-import { COLORS, RADII, SPACING } from '../../src/theme/tokens';
+import { COLORS, FONT_FAMILY, RADII, SPACING } from '../../src/theme/tokens';
 
 type LocalPhase =
   | 'SETUP'
@@ -54,6 +56,7 @@ export default function ImpostorLocalScreen() {
 
   const [players, setPlayers] = useState<string[]>(localPlayers);
   const [newPlayerName, setNewPlayerName] = useState('');
+  const [inputFocused, setInputFocused] = useState(false);
   const [category, setCategory] = useState<string>('ALL');
   const [variant, setVariant] = useState<ImpostorVariant>('CLASSIC');
   const [showCategoryToImpostor, setShowCategoryToImpostor] = useState(true);
@@ -218,6 +221,18 @@ export default function ImpostorLocalScreen() {
     return `${m}:${String(s).padStart(2, '0')}`;
   };
 
+  const renderProgress = (current: number, total: number, label: string) => {
+    const pct = Math.max(0, Math.min(100, ((current + 1) / total) * 100));
+    return (
+      <View style={styles.progressWrap}>
+        <Text style={styles.progressText}>{label}</Text>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${pct}%` }]} />
+        </View>
+      </View>
+    );
+  };
+
   // ==========================================
   // Fases de Jogo Local
   // ==========================================
@@ -225,9 +240,11 @@ export default function ImpostorLocalScreen() {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.centerScreen}>
-          <Text style={styles.progressText}>
-            Jogador {currentIdx + 1} de {round.players.length}
-          </Text>
+          {renderProgress(
+            currentIdx,
+            round.players.length,
+            `Jogador ${currentIdx + 1} de ${round.players.length}`,
+          )}
           <PassPhoneGate
             playerName={round.players[currentIdx]}
             onReady={() => {
@@ -258,7 +275,11 @@ export default function ImpostorLocalScreen() {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.centerScreen}>
-          <Text style={styles.progressText}>{round.players[currentIdx]}</Text>
+          {renderProgress(
+            currentIdx,
+            round.players.length,
+            `${round.players[currentIdx]} · ${currentIdx + 1} de ${round.players.length}`,
+          )}
           <PressHoldCard
             role={isImp ? 'IMPOSTOR' : 'CITIZEN'}
             variant={variant}
@@ -269,9 +290,10 @@ export default function ImpostorLocalScreen() {
           <NarodaButton
             label={
               currentIdx < round.players.length - 1
-                ? 'Já vi minha carta → Próximo'
-                : 'Já vi minha carta → Começar Debate!'
+                ? 'Próximo jogador'
+                : 'Iniciar debate'
             }
+            iconRight="arrow-right"
             disabled={!hasSeenCard}
             accentColor={COLORS.gameImpostor}
             onPress={() => {
@@ -293,24 +315,37 @@ export default function ImpostorLocalScreen() {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.centerScreen}>
-          <Text style={styles.kicker}>RODADA DE DICAS</Text>
-          <Text style={styles.bigTitle}>Começa por {round.players[round.starterIndex]}!</Text>
-          <Text style={styles.subtitle}>
-            Sentido: {round.direction === 'HORARIO' ? '↻ Horário' : '↺ Anti-horário'}
-          </Text>
-          {discussionSeconds > 0 ? (
-            <Text style={[styles.timerText, timeLeft <= 15 && { color: COLORS.gameImpostor }]}>
-              {formatTimer(timeLeft)}
+          <View style={styles.discussionCard}>
+            <Text style={styles.discussionMeta}>Rodada de dicas</Text>
+            <Text style={styles.bigTitle}>
+              Começa com {round.players[round.starterIndex]}
             </Text>
-          ) : (
-            <Text style={styles.timerSub}>Tempo livre</Text>
-          )}
-          <Text style={styles.hintCard}>
-            Cada jogador dá uma dica curta em voz alta sem entregar a palavra. Depois, acusem quem está blefando!
-          </Text>
+            <View style={styles.directionPill}>
+              <Icon
+                name={round.direction === 'HORARIO' ? 'rotate-cw' : 'rotate-ccw'}
+                size={15}
+                color={COLORS.textSecondary}
+              />
+              <Text style={styles.directionText}>
+                Sentido {round.direction === 'HORARIO' ? 'horário' : 'anti-horário'}
+              </Text>
+            </View>
+            {discussionSeconds > 0 ? (
+              <Text style={[styles.timerText, timeLeft <= 15 && { color: COLORS.danger }]}>
+                {formatTimer(timeLeft)}
+              </Text>
+            ) : (
+              <Text style={styles.timerSub}>Tempo livre</Text>
+            )}
+            <Text style={styles.hintText}>
+              Cada pessoa dá uma dica curta em voz alta sem entregar a palavra. Depois, acusem quem está blefando.
+            </Text>
+          </View>
+
           <NarodaButton
-            label={voteMode === 'EXPRESS' ? 'Iniciar Votação na Roda' : 'Iniciar Votação Secreta'}
+            label={voteMode === 'EXPRESS' ? 'Abrir votação' : 'Iniciar votação secreta'}
             accentColor={COLORS.gameImpostor}
+            iconRight="arrow-right"
             onPress={() => {
               if (voteMode === 'EXPRESS') {
                 setPhase('VOTE_EXPRESS');
@@ -331,22 +366,25 @@ export default function ImpostorLocalScreen() {
     return (
       <SafeAreaView style={styles.safe}>
         <ScrollView contentContainerStyle={styles.container}>
-          <Text style={styles.kicker}>3, 2, 1 — APONTEM!</Text>
-          <Text style={styles.pageTitle}>Quem a roda acusou?</Text>
+          <Text style={styles.voteMeta}>3, 2, 1 — apontem na roda</Text>
+          <Text style={styles.pageTitle}>Quem foi acusado?</Text>
           <View style={styles.voteList}>
             {round.players.map((name, idx) => (
-              <NarodaButton
+              <Pressable
                 key={`${name}-${idx}`}
-                label={name}
-                variant="secondary"
                 onPress={() => handleAccuse(idx)}
-              />
+                style={({ pressed }) => [styles.voteRow, pressed && { opacity: 0.8 }]}
+              >
+                <Text style={styles.voteName}>{name}</Text>
+                <Icon name="chevron-right" size={18} color={COLORS.textMuted} />
+              </Pressable>
             ))}
-            <NarodaButton
-              label="⚖️ Deu Empate"
-              variant="danger"
+            <Pressable
               onPress={() => handleAccuse(null)}
-            />
+              style={({ pressed }) => [styles.tieRow, pressed && { opacity: 0.8 }]}
+            >
+              <Text style={styles.tieText}>Empate na votação</Text>
+            </Pressable>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -357,9 +395,11 @@ export default function ImpostorLocalScreen() {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.centerScreen}>
-          <Text style={styles.progressText}>
-            Voto {currentIdx + 1} de {round.players.length}
-          </Text>
+          {renderProgress(
+            currentIdx,
+            round.players.length,
+            `Voto ${currentIdx + 1} de ${round.players.length}`,
+          )}
           <PassPhoneGate
             playerName={round.players[currentIdx]}
             subtitle="Escolha secretamente quem você acha que é o impostor."
@@ -374,18 +414,20 @@ export default function ImpostorLocalScreen() {
     return (
       <SafeAreaView style={styles.safe}>
         <ScrollView contentContainerStyle={styles.container}>
-          <Text style={styles.kicker}>{round.players[currentIdx]}, seu voto secreto:</Text>
-          <Text style={styles.pageTitle}>Quem é o Impostor?</Text>
+          <Text style={styles.voteMeta}>Voto secreto de {round.players[currentIdx]}</Text>
+          <Text style={styles.pageTitle}>Quem é o impostor?</Text>
           <View style={styles.voteList}>
             {round.players.map((name, idx) => {
               if (idx === currentIdx) return null;
               return (
-                <NarodaButton
+                <Pressable
                   key={`${name}-${idx}`}
-                  label={name}
-                  variant="secondary"
                   onPress={() => handleSecretVotePick(idx)}
-                />
+                  style={({ pressed }) => [styles.voteRow, pressed && { opacity: 0.8 }]}
+                >
+                  <Text style={styles.voteName}>{name}</Text>
+                  <Icon name="chevron-right" size={18} color={COLORS.textMuted} />
+                </Pressable>
               );
             })}
           </View>
@@ -395,29 +437,36 @@ export default function ImpostorLocalScreen() {
   }
 
   if (phase === 'LAST_GUESS' && round) {
-    const accusedName = round.accusedIndex !== null ? round.players[round.accusedIndex] : 'O Impostor';
+    const accusedName =
+      round.accusedIndex !== null ? round.players[round.accusedIndex] : 'O impostor';
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.centerScreen}>
-          <Text style={styles.bigEmoji}>🎯</Text>
-          <Text style={styles.bigTitle}>{accusedName} é o Impostor!</Text>
+          <View style={styles.alertIconWell}>
+            <Icon name="alert-circle" size={30} color={COLORS.gameImpostor} />
+          </View>
+          <Text style={styles.bigTitle}>{accusedName} é o impostor</Text>
           <Text style={styles.subtitle}>
-            Antes de revelar a palavra, {accusedName} tem direito a 1 palpite em voz alta!
+            Antes de revelar a palavra, {accusedName} tem direito a um palpite em voz alta.
           </Text>
           <Text style={styles.secretCheck}>
-            Organizador, ele acertou a palavra? (Não mostre a tela pra ele!)
+            Organizador: não mostre a tela para quem foi acusado.
           </Text>
           <NarodaButton
-            label="✅ Acertou! (Impostor Rouba a Rodada)"
+            label="Acertou a palavra"
             accentColor={COLORS.gameImpostor}
-            onPress={() => applyScoresAndFinish(round, 'IMPOSTOR_STEAL', round.accusedIndex, false)}
-            style={{ width: '100%', marginTop: SPACING.xl }}
+            onPress={() =>
+              applyScoresAndFinish(round, 'IMPOSTOR_STEAL', round.accusedIndex, false)
+            }
+            style={{ width: '100%', marginTop: SPACING.xxl }}
           />
           <NarodaButton
-            label="❌ Errou! (Vitória da Roda)"
-            variant="success"
-            onPress={() => applyScoresAndFinish(round, 'CITIZENS', round.accusedIndex, false)}
-            style={{ width: '100%', marginTop: SPACING.md }}
+            label="Errou a palavra"
+            variant="secondary"
+            onPress={() =>
+              applyScoresAndFinish(round, 'CITIZENS', round.accusedIndex, false)
+            }
+            style={{ width: '100%', marginTop: SPACING.sm }}
           />
         </View>
       </SafeAreaView>
@@ -428,60 +477,72 @@ export default function ImpostorLocalScreen() {
     const impostorNames = round.impostorIndices.map((i) => round.players[i]).join(', ');
     const title =
       round.winner === 'CITIZENS'
-        ? '🎉 Vitória da Roda!'
+        ? 'Vitória da roda'
         : round.winner === 'IMPOSTOR_STEAL'
-          ? '🔥 Roubo do Impostor!'
-          : '🕵️ Vitória do Impostor!';
+          ? 'Impostor acertou e roubou'
+          : 'Vitória do impostor';
     const ranked = [...round.players].sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0));
 
     return (
       <SafeAreaView style={styles.safe}>
         <ScrollView contentContainerStyle={styles.container}>
-          <Text style={styles.bigTitle}>{title}</Text>
-          <View style={styles.revealBox}>
-            <Text style={styles.revealLabel}>Impostor(es)</Text>
-            <Text style={[styles.revealValue, { color: COLORS.gameImpostor }]}>{impostorNames}</Text>
-            <Text style={[styles.revealLabel, { marginTop: SPACING.md }]}>
-              Palavra Secreta ({round.pair.category})
+          <ScreenHeader onBack={() => router.replace('/')} backLabel="Início" rightText="Fim da rodada" />
+          <Text style={styles.resolutionTitle}>{title}</Text>
+
+          <View style={styles.paperRevealCard}>
+            <Text style={styles.paperLabel}>Impostor</Text>
+            <Text style={[styles.paperValue, { color: COLORS.gameImpostor }]}>
+              {impostorNames}
             </Text>
-            <Text style={styles.revealValue}>{round.pair.citizenWord}</Text>
+
+            <View style={styles.paperDivider} />
+
+            <Text style={styles.paperLabel}>Palavra secreta ({round.pair.category})</Text>
+            <Text style={styles.paperValue}>{round.pair.citizenWord}</Text>
+
             {variant === 'UNDERCOVER' ? (
               <>
-                <Text style={[styles.revealLabel, { marginTop: SPACING.md }]}>Palavra Disfarçada</Text>
-                <Text style={[styles.revealValue, { color: COLORS.gameWhoAmI }]}>
+                <View style={styles.paperDivider} />
+                <Text style={styles.paperLabel}>Palavra disfarçada</Text>
+                <Text style={[styles.paperValue, { color: COLORS.paperInkSecondary }]}>
                   {round.pair.impostorWord}
                 </Text>
               </>
             ) : null}
           </View>
 
-          <Text style={styles.sectionLabel}>Placar da Roda</Text>
+          <Text style={styles.sectionLabel}>Placar da roda</Text>
           <View style={styles.scoreList}>
             {ranked.map((name, idx) => (
-              <View key={`${name}-${idx}`} style={styles.scoreRow}>
-                <Text style={styles.scoreName}>
-                  {idx + 1}. {name}
+              <View
+                key={`${name}-${idx}`}
+                style={[styles.scoreRow, idx === 0 && styles.scoreRowLeader]}
+              >
+                <Text style={styles.scoreRank}>{idx + 1}º</Text>
+                <Text style={styles.scoreName}>{name}</Text>
+                <Text style={[styles.scorePts, idx === 0 && { color: COLORS.brandSecondary }]}>
+                  {scores[name] ?? 0} pts
                 </Text>
-                <Text style={styles.scorePts}>{scores[name] ?? 0} pts</Text>
               </View>
             ))}
           </View>
 
           <NarodaButton
-            label="Próxima Rodada"
+            label="Nova rodada"
             accentColor={COLORS.gameImpostor}
             onPress={startRound}
-            style={{ marginTop: SPACING.xl }}
+            style={{ marginTop: SPACING.xxl }}
           />
           <NarodaButton
-            label="Ajustar Jogadores / Regras"
+            label="Ajustar regras"
             variant="secondary"
             onPress={() => setPhase('SETUP')}
             style={{ marginTop: SPACING.sm }}
           />
           <NarodaButton
-            label="Voltar ao Início"
+            label="Voltar ao início"
             variant="ghost"
+            size="sm"
             onPress={() => router.replace('/')}
             style={{ marginTop: SPACING.xs }}
           />
@@ -496,36 +557,42 @@ export default function ImpostorLocalScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()}>
-            <Text style={styles.backText}>← Voltar</Text>
-          </Pressable>
-          <Text style={styles.offlineBadge}>OFFLINE • 1 CELULAR</Text>
-        </View>
+        <ScreenHeader onBack={() => router.back()} rightText="1 celular · Offline" />
 
-        <Text style={styles.pageTitle}>🕵️ Quem é o Impostor?</Text>
-        <Text style={styles.pageSub}>Cadastre quem está na roda (mínimo 3, máximo 16).</Text>
+        <Text style={styles.pageTitle}>Quem é o Impostor?</Text>
+        <Text style={styles.pageSub}>
+          Cadastre de 3 a 16 pessoas e ajuste as regras da rodada.
+        </Text>
 
         <Text style={styles.sectionLabel}>Jogadores ({players.length})</Text>
         <View style={styles.addRow}>
           <TextInput
             value={newPlayerName}
             onChangeText={setNewPlayerName}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
             placeholder="Nome do amigo"
             placeholderTextColor={COLORS.textMuted}
             maxLength={16}
             onSubmitEditing={addPlayer}
-            style={styles.input}
+            style={[styles.input, inputFocused && styles.inputFocused]}
           />
-          <NarodaButton label="+" onPress={addPlayer} style={{ minWidth: 56 }} />
+          <NarodaButton
+            label=""
+            icon="plus"
+            variant="secondary"
+            size="sm"
+            onPress={addPlayer}
+            style={styles.addBtn}
+          />
         </View>
         <View style={styles.playerChips}>
           {players.map((name, idx) => (
             <View key={`${name}-${idx}`} style={styles.playerChip}>
               <Text style={styles.playerChipText}>{name}</Text>
               {players.length > 3 ? (
-                <Pressable onPress={() => removePlayer(idx)}>
-                  <Text style={styles.removeChip}>✕</Text>
+                <Pressable onPress={() => removePlayer(idx)} hitSlop={8}>
+                  <Icon name="x" size={14} color={COLORS.textMuted} strokeWidth={2.2} />
                 </Pressable>
               ) : null}
             </View>
@@ -538,13 +605,17 @@ export default function ImpostorLocalScreen() {
             onPress={() => setVariant('CLASSIC')}
             style={[styles.chip, variant === 'CLASSIC' && styles.chipActive]}
           >
-            <Text style={styles.chipText}>Clássico (Às Cegas)</Text>
+            <Text style={[styles.chipText, variant === 'CLASSIC' && styles.chipTextActive]}>
+              Clássico (às cegas)
+            </Text>
           </Pressable>
           <Pressable
             onPress={() => setVariant('UNDERCOVER')}
             style={[styles.chip, variant === 'UNDERCOVER' && styles.chipActive]}
           >
-            <Text style={styles.chipText}>Palavra Disfarçada</Text>
+            <Text style={[styles.chipText, variant === 'UNDERCOVER' && styles.chipTextActive]}>
+              Palavra disfarçada
+            </Text>
           </Pressable>
         </View>
 
@@ -554,16 +625,29 @@ export default function ImpostorLocalScreen() {
             style={styles.toggleRow}
           >
             <Text style={styles.toggleLabel}>Mostrar categoria ao impostor</Text>
-            <Text style={[styles.toggleVal, { color: showCategoryToImpostor ? COLORS.success : COLORS.textMuted }]}>
-              {showCategoryToImpostor ? 'SIM' : 'NÃO'}
-            </Text>
+            <View
+              style={[
+                styles.switchTrack,
+                showCategoryToImpostor && styles.switchTrackOn,
+              ]}
+            >
+              <View
+                style={[
+                  styles.switchThumb,
+                  showCategoryToImpostor && styles.switchThumbOn,
+                ]}
+              />
+            </View>
           </Pressable>
         ) : null}
 
-        <Text style={styles.sectionLabel}>Impostores ({bounds.min} a {bounds.max})</Text>
+        <Text style={styles.sectionLabel}>
+          Impostores ({bounds.min} a {bounds.max})
+        </Text>
         <View style={styles.rowGap}>
           {[1, 2, 3].map((n) => {
             const disabled = n > bounds.max;
+            const active = numImpostors === n;
             return (
               <Pressable
                 key={n}
@@ -571,61 +655,80 @@ export default function ImpostorLocalScreen() {
                 onPress={() => setNumImpostors(n)}
                 style={[
                   styles.chip,
-                  numImpostors === n && styles.chipActive,
+                  active && styles.chipActive,
                   disabled && { opacity: 0.35 },
                 ]}
               >
-                <Text style={styles.chipText}>{n}</Text>
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{n}</Text>
               </Pressable>
             );
           })}
         </View>
 
         <Text style={styles.sectionLabel}>Tema</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-          {['ALL', ...IMPOSTOR_CATEGORIES].map((cat) => (
-            <Pressable
-              key={cat}
-              onPress={() => setCategory(cat)}
-              style={[styles.catChip, category === cat && styles.chipActive]}
-            >
-              <Text style={styles.chipText}>{cat === 'ALL' ? 'Todos' : cat}</Text>
-            </Pressable>
-          ))}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+        >
+          {['ALL', ...IMPOSTOR_CATEGORIES].map((cat) => {
+            const active = category === cat;
+            return (
+              <Pressable
+                key={cat}
+                onPress={() => setCategory(cat)}
+                style={[styles.catChip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {cat === 'ALL' ? 'Todos' : cat}
+                </Text>
+              </Pressable>
+            );
+          })}
         </ScrollView>
 
-        <Text style={styles.sectionLabel}>Tempo de Debate</Text>
+        <Text style={styles.sectionLabel}>Tempo de debate</Text>
         <View style={styles.rowGap}>
-          {[120, 180, 300, 0].map((sec) => (
-            <Pressable
-              key={sec}
-              onPress={() => setDiscussionSeconds(sec)}
-              style={[styles.chip, discussionSeconds === sec && styles.chipActive]}
-            >
-              <Text style={styles.chipText}>{sec === 0 ? 'Livre' : `${sec / 60}m`}</Text>
-            </Pressable>
-          ))}
+          {[120, 180, 300, 0].map((sec) => {
+            const active = discussionSeconds === sec;
+            return (
+              <Pressable
+                key={sec}
+                onPress={() => setDiscussionSeconds(sec)}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {sec === 0 ? 'Livre' : `${sec / 60}m`}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
-        <Text style={styles.sectionLabel}>Modo de Votação</Text>
+        <Text style={styles.sectionLabel}>Modo de votação</Text>
         <View style={styles.rowGap}>
           <Pressable
             onPress={() => setVoteMode('EXPRESS')}
             style={[styles.chip, voteMode === 'EXPRESS' && styles.chipActive]}
           >
-            <Text style={styles.chipText}>Expressa (3, 2, 1)</Text>
+            <Text style={[styles.chipText, voteMode === 'EXPRESS' && styles.chipTextActive]}>
+              Expressa (3, 2, 1)
+            </Text>
           </Pressable>
           <Pressable
             onPress={() => setVoteMode('SECRET')}
             style={[styles.chip, voteMode === 'SECRET' && styles.chipActive]}
           >
-            <Text style={styles.chipText}>Secreta no Celular</Text>
+            <Text style={[styles.chipText, voteMode === 'SECRET' && styles.chipTextActive]}>
+              Secreta no celular
+            </Text>
           </Pressable>
         </View>
 
         <NarodaButton
-          label="Distribuir Cartas"
+          label="Distribuir cartas"
           accentColor={COLORS.gameImpostor}
+          iconRight="arrow-right"
           onPress={startRound}
           style={{ marginTop: SPACING.xxl }}
         />
@@ -637,98 +740,124 @@ export default function ImpostorLocalScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bgPrimary },
   container: {
-    padding: SPACING.xl,
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.xl,
     paddingBottom: SPACING.xxxl,
-    maxWidth: 640,
+    maxWidth: 680,
     width: '100%',
     alignSelf: 'center',
   },
   centerScreen: {
     flex: 1,
-    padding: SPACING.xl,
+    paddingHorizontal: SPACING.xl,
+    paddingVertical: SPACING.xl,
     justifyContent: 'center',
     alignItems: 'center',
     maxWidth: 520,
     width: '100%',
     alignSelf: 'center',
   },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  pageTitle: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.textPrimary,
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+  },
+  pageSub: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 15,
+    marginTop: 4,
     marginBottom: SPACING.md,
   },
-  backText: { color: COLORS.textSecondary, fontSize: 15, fontWeight: '700' },
-  offlineBadge: {
-    color: COLORS.success,
-    backgroundColor: COLORS.successSoft,
-    fontSize: 11,
-    fontWeight: '800',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADII.pill,
-  },
-  pageTitle: { color: COLORS.textPrimary, fontSize: 28, fontWeight: '900' },
-  pageSub: { color: COLORS.textSecondary, fontSize: 14, marginTop: 4, marginBottom: SPACING.md },
   sectionLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginTop: SPACING.lg,
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: SPACING.xl,
     marginBottom: SPACING.sm,
+    fontVariant: ['tabular-nums'],
   },
-  addRow: { flexDirection: 'row', gap: SPACING.sm },
+  addRow: { flexDirection: 'row', gap: SPACING.sm, alignItems: 'center' },
   input: {
     flex: 1,
+    minWidth: 0,
+    minHeight: 46,
+    fontFamily: FONT_FAMILY.body,
     backgroundColor: COLORS.bgElevated,
-    borderRadius: RADII.md,
+    borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderStrong,
     color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '500',
     paddingHorizontal: SPACING.lg,
   },
-  playerChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: SPACING.sm },
+  inputFocused: {
+    borderColor: COLORS.brandPrimary,
+  },
+  addBtn: {
+    width: 52,
+    minHeight: 46,
+    flexShrink: 0,
+  },
+  playerChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: SPACING.md },
   playerChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     backgroundColor: COLORS.bgCard,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderStrong,
     borderWidth: 1,
     borderRadius: RADII.pill,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  playerChipText: { color: COLORS.textPrimary, fontWeight: '700', fontSize: 14 },
-  removeChip: { color: COLORS.gameImpostor, fontWeight: '900', fontSize: 13 },
+  playerChipText: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontWeight: '600',
+    fontSize: 14,
+  },
   rowGap: { flexDirection: 'row', gap: SPACING.sm },
   chip: {
     flex: 1,
     minHeight: 46,
-    borderRadius: RADII.md,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.bgCard,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.sm,
   },
   catChip: {
-    minHeight: 44,
+    minHeight: 42,
     borderRadius: RADII.pill,
     backgroundColor: COLORS.bgCard,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: SPACING.lg,
   },
-  chipActive: { borderColor: COLORS.gameImpostor, backgroundColor: COLORS.dangerSoft },
-  chipText: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '800' },
+  chipActive: {
+    borderColor: COLORS.paper,
+    backgroundColor: COLORS.paper,
+  },
+  chipText: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  chipTextActive: {
+    color: COLORS.paperInk,
+    fontWeight: '700',
+  },
   toggleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -737,56 +866,272 @@ const styles = StyleSheet.create({
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
     marginTop: SPACING.sm,
   },
-  toggleLabel: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '700' },
-  toggleVal: { fontSize: 13, fontWeight: '900' },
+  toggleLabel: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  switchTrack: {
+    width: 44,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: COLORS.bgSubtle,
+    padding: 3,
+    justifyContent: 'center',
+  },
+  switchTrackOn: {
+    backgroundColor: COLORS.success,
+  },
+  switchThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: COLORS.textSecondary,
+  },
+  switchThumbOn: {
+    backgroundColor: COLORS.paper,
+    alignSelf: 'flex-end',
+  },
 
-  progressText: { color: COLORS.textSecondary, fontSize: 14, fontWeight: '800', marginBottom: SPACING.md },
-  kicker: { color: COLORS.gameImpostor, fontSize: 13, fontWeight: '800', letterSpacing: 1.5, textAlign: 'center' },
-  bigTitle: { color: COLORS.textPrimary, fontSize: 30, fontWeight: '900', textAlign: 'center', marginTop: 6 },
-  bigEmoji: { fontSize: 52, marginBottom: SPACING.sm },
-  subtitle: { color: COLORS.textSecondary, fontSize: 16, textAlign: 'center', marginTop: SPACING.sm },
-  timerText: { color: COLORS.textPrimary, fontSize: 56, fontWeight: '900', marginVertical: SPACING.xl },
-  timerSub: { color: COLORS.textMuted, fontSize: 20, fontWeight: '700', marginVertical: SPACING.xl },
-  hintCard: {
+  progressWrap: {
+    width: '100%',
+    marginBottom: SPACING.lg,
+    gap: 8,
+  },
+  progressText: {
+    fontFamily: FONT_FAMILY.body,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  progressTrack: {
+    height: 3,
+    backgroundColor: COLORS.bgElevated,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: 3,
+    backgroundColor: COLORS.gameImpostor,
+    borderRadius: 2,
+  },
+
+  discussionCard: {
+    width: '100%',
     backgroundColor: COLORS.bgCard,
-    borderRadius: RADII.md,
+    borderRadius: RADII.xl,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: SPACING.lg,
+    borderColor: COLORS.borderStrong,
+    padding: SPACING.xxl,
+    alignItems: 'center',
+  },
+  discussionMeta: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: SPACING.xs,
+  },
+  bigTitle: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.textPrimary,
+    fontSize: 30,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+    textAlign: 'center',
+  },
+  directionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.bgElevated,
+    borderRadius: RADII.pill,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
+    marginTop: SPACING.md,
+  },
+  directionText: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  timerText: {
+    fontFamily: FONT_FAMILY.mono,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.textPrimary,
+    fontSize: 64,
+    fontWeight: '800',
+    letterSpacing: -1,
+    marginVertical: SPACING.xl,
+  },
+  timerSub: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.textMuted,
+    fontSize: 22,
+    fontWeight: '700',
+    marginVertical: SPACING.xl,
+  },
+  hintText: {
+    fontFamily: FONT_FAMILY.body,
     color: COLORS.textSecondary,
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,
+    maxWidth: 300,
+  },
+
+  voteMeta: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textMuted,
+    fontSize: 14,
+    fontWeight: '500',
+    marginBottom: 4,
+  },
+  voteList: { gap: SPACING.sm, marginTop: SPACING.xl },
+  voteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.bgCard,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.lg,
+  },
+  voteName: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  tieRow: {
+    backgroundColor: COLORS.dangerSoft,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: 'rgba(217, 70, 62, 0.35)',
+    paddingVertical: SPACING.lg,
+    alignItems: 'center',
+    marginTop: SPACING.xs,
+  },
+  tieText: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.danger,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+
+  alertIconWell: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: COLORS.dangerSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(217, 70, 62, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: SPACING.lg,
+  },
+  subtitle: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 15,
+    textAlign: 'center',
+    marginTop: SPACING.sm,
+    lineHeight: 22,
+    maxWidth: 320,
   },
   secretCheck: {
+    fontFamily: FONT_FAMILY.body,
     color: COLORS.gameWhoAmI,
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
     textAlign: 'center',
     marginTop: SPACING.lg,
   },
-  voteList: { gap: SPACING.sm, marginTop: SPACING.xl },
-  revealBox: {
+
+  resolutionTitle: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.textPrimary,
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+    marginBottom: SPACING.lg,
+  },
+  paperRevealCard: {
+    backgroundColor: COLORS.paper,
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    borderColor: COLORS.paperBorder,
+    padding: SPACING.xxl,
+  },
+  paperLabel: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.paperInkSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  paperValue: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.paperInk,
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    marginTop: 2,
+  },
+  paperDivider: {
+    height: 1,
+    backgroundColor: COLORS.paperBorder,
+    marginVertical: SPACING.lg,
+  },
+
+  scoreList: {
     backgroundColor: COLORS.bgCard,
     borderRadius: RADII.lg,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: SPACING.xl,
-    marginTop: SPACING.lg,
+    overflow: 'hidden',
   },
-  revealLabel: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
-  revealValue: { color: COLORS.textPrimary, fontSize: 24, fontWeight: '900', marginTop: 2 },
-  scoreList: { gap: SPACING.xs },
   scoreRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    backgroundColor: COLORS.bgCard,
-    borderRadius: RADII.sm,
-    padding: SPACING.md,
+    alignItems: 'center',
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    gap: SPACING.md,
   },
-  scoreName: { color: COLORS.textPrimary, fontSize: 16, fontWeight: '700' },
-  scorePts: { color: COLORS.gameWhoAmI, fontSize: 16, fontWeight: '900' },
+  scoreRowLeader: {
+    backgroundColor: COLORS.ochreSoft,
+  },
+  scoreRank: {
+    fontFamily: FONT_FAMILY.mono,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.textMuted,
+    fontSize: 14,
+    fontWeight: '700',
+    width: 28,
+  },
+  scoreName: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: '600',
+    flex: 1,
+  },
+  scorePts: {
+    fontFamily: FONT_FAMILY.mono,
+    fontVariant: ['tabular-nums'],
+    color: COLORS.textSecondary,
+    fontSize: 15,
+    fontWeight: '700',
+  },
 });

@@ -1,21 +1,32 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Pressable,
+  StyleProp,
   StyleSheet,
   Text,
+  TextStyle,
+  View,
   ViewStyle,
 } from 'react-native';
-import { COLORS, RADII, SPACING } from '../theme/tokens';
+import { COLORS, FONT_FAMILY, RADII, SPACING } from '../theme/tokens';
+import { Icon, IconName } from './Icon';
 
 interface NarodaButtonProps {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'danger' | 'success' | 'ghost';
+  variant?: 'primary' | 'paper' | 'secondary' | 'danger' | 'success' | 'ghost';
   accentColor?: string;
+  textColor?: string;
+  icon?: IconName;
+  iconRight?: IconName;
+  size?: 'md' | 'sm';
   disabled?: boolean;
   loading?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+  textStyle?: StyleProp<TextStyle>;
 }
 
 export function NarodaButton({
@@ -23,52 +34,114 @@ export function NarodaButton({
   onPress,
   variant = 'primary',
   accentColor,
+  textColor,
+  icon,
+  iconRight,
+  size = 'md',
   disabled = false,
   loading = false,
   style,
+  textStyle,
 }: NarodaButtonProps) {
-  const bg =
-    accentColor ??
-    (variant === 'primary'
-      ? COLORS.brandPrimary
-      : variant === 'secondary'
-        ? COLORS.bgElevated
-        : variant === 'danger'
-          ? COLORS.danger
-          : variant === 'success'
-            ? COLORS.success
-            : 'transparent');
+  const scaleAnim = useRef(new Animated.Value(1)).current;
 
-  const borderColor =
-    variant === 'secondary'
-      ? COLORS.border
-      : variant === 'ghost'
-        ? COLORS.border
-        : 'transparent';
+  const animateTo = (toValue: number) => {
+    Animated.timing(scaleAnim, {
+      toValue,
+      duration: 100,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const bg = disabled
+    ? variant === 'ghost'
+      ? 'transparent'
+      : COLORS.bgElevated
+    : accentColor ??
+      (variant === 'primary'
+        ? COLORS.brandPrimary
+        : variant === 'paper'
+          ? COLORS.paper
+          : variant === 'secondary'
+            ? COLORS.bgElevated
+            : variant === 'danger'
+              ? COLORS.danger
+              : variant === 'success'
+                ? COLORS.success
+                : 'transparent');
+
+  const resolvedTextColor = disabled
+    ? COLORS.textMuted
+    : textColor ??
+      (variant === 'paper' || accentColor === COLORS.gameWhoAmI
+        ? COLORS.paperInk
+        : variant === 'ghost'
+          ? COLORS.textSecondary
+          : variant === 'secondary'
+            ? COLORS.textPrimary
+            : COLORS.brandInk);
+
+  const borderColor = disabled
+    ? COLORS.border
+    : accentColor
+      ? 'transparent'
+      : variant === 'secondary'
+        ? COLORS.borderStrong
+        : variant === 'ghost'
+          ? COLORS.border
+          : 'transparent';
+
+  const hasBorder = disabled
+    ? variant !== 'ghost'
+    : !accentColor && (variant === 'secondary' || variant === 'ghost');
+  const iconSize = size === 'sm' ? 16 : 18;
 
   return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled || loading}
-      style={({ pressed }) => [
-        styles.button,
-        {
-          backgroundColor: bg,
-          borderColor,
-          borderWidth: variant === 'secondary' || variant === 'ghost' ? 1 : 0,
-          opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
-        },
-        style,
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator color={COLORS.textPrimary} />
-      ) : (
-        <Text style={[styles.label, variant === 'ghost' && { color: COLORS.textSecondary }]}>
-          {label}
-        </Text>
-      )}
-    </Pressable>
+    <Animated.View style={[{ transform: [{ scale: scaleAnim }] }, style]}>
+      <Pressable
+        onPress={onPress}
+        onPressIn={() => {
+          if (!disabled && !loading) animateTo(0.97);
+        }}
+        onPressOut={() => animateTo(1)}
+        disabled={disabled || loading}
+        style={({ pressed }) => [
+          styles.button,
+          size === 'sm' && styles.buttonSm,
+          {
+            backgroundColor: bg,
+            borderColor,
+            borderWidth: hasBorder ? 1 : 0,
+            opacity: pressed ? 0.9 : 1,
+          },
+          pressed && variant === 'ghost' && { backgroundColor: COLORS.bgElevated },
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator color={resolvedTextColor} />
+        ) : (
+          <View style={styles.content}>
+            {icon ? <Icon name={icon} size={iconSize} color={resolvedTextColor} strokeWidth={2} /> : null}
+            {label ? (
+              <Text
+                style={[
+                  styles.label,
+                  size === 'sm' && styles.labelSm,
+                  { color: resolvedTextColor },
+                  textStyle,
+                ]}
+              >
+                {label}
+              </Text>
+            ) : null}
+            {iconRight ? (
+              <Icon name={iconRight} size={iconSize} color={resolvedTextColor} strokeWidth={2} />
+            ) : null}
+          </View>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -81,10 +154,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  buttonSm: {
+    minHeight: 44,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADII.sm,
+  },
+  content: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
   label: {
-    color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    fontFamily: FONT_FAMILY.body,
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+  },
+  labelSm: {
+    fontSize: 14,
   },
 });

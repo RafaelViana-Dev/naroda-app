@@ -9,12 +9,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RoomPreviewResponse, sanitizeRoomCode } from '@naroda/shared';
+import { Icon } from '../../src/components/Icon';
 import { NarodaButton } from '../../src/components/NarodaButton';
 import { ProfileModal } from '../../src/components/ProfileModal';
+import { ScreenHeader } from '../../src/components/ScreenHeader';
 import { useCatalogStore } from '../../src/stores/useCatalogStore';
 import { useProfileStore } from '../../src/stores/useProfileStore';
 import { useRoomStore } from '../../src/stores/useRoomStore';
-import { COLORS, RADII, SPACING } from '../../src/theme/tokens';
+import { COLORS, FONT_FAMILY, RADII, SPACING } from '../../src/theme/tokens';
 import { resolveApiUrl } from '../../src/utils/platform';
 import { normalizeServerUrl } from '../../src/utils/serverUrl';
 
@@ -27,6 +29,7 @@ export default function JoinRoomScreen() {
   const clearError = useRoomStore((s) => s.clearError);
 
   const [code, setCode] = useState(sanitizeRoomCode(params.code ?? ''));
+  const [codeFocused, setCodeFocused] = useState(false);
   const [preview, setPreview] = useState<RoomPreviewResponse | null>(null);
   const [syncingApi, setSyncingApi] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -93,12 +96,12 @@ export default function JoinRoomScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.container}>
-        <Pressable onPress={() => router.replace('/')}>
-          <Text style={styles.backText}>← Voltar</Text>
-        </Pressable>
+        <ScreenHeader onBack={() => router.replace('/')} />
 
-        <Text style={styles.title}>Entrar na Sala</Text>
-        <Text style={styles.subtitle}>Digite o código de 5 caracteres exibido no celular do anfitrião.</Text>
+        <Text style={styles.title}>Entrar na sala</Text>
+        <Text style={styles.subtitle}>
+          Digite o código de 5 caracteres exibido no celular do anfitrião.
+        </Text>
 
         <TextInput
           value={code}
@@ -106,38 +109,71 @@ export default function JoinRoomScreen() {
             setCode(sanitizeRoomCode(t));
             clearError();
           }}
+          onFocus={() => setCodeFocused(true)}
+          onBlur={() => setCodeFocused(false)}
           placeholder="RODA7"
           placeholderTextColor={COLORS.textMuted}
           autoCapitalize="characters"
           maxLength={5}
-          style={styles.codeInput}
+          onSubmitEditing={handleJoin}
+          style={[styles.codeInput, codeFocused && styles.codeInputFocused]}
         />
 
         {preview && preview.exists ? (
-          <View style={styles.previewCard}>
+          <View
+            style={[
+              styles.previewCard,
+              {
+                borderLeftColor:
+                  preview.gameType === 'IMPOSTOR'
+                    ? COLORS.gameImpostor
+                    : COLORS.gameAdedonha,
+              },
+            ]}
+          >
             <Text style={styles.previewGame}>
-              {preview.gameType === 'IMPOSTOR' ? '🕵️ Quem é o Impostor?' : '⚡ Adedonha / Stop!'}
+              {preview.gameType === 'IMPOSTOR'
+                ? 'Quem é o Impostor?'
+                : 'Adedonha / Stop!'}
             </Text>
             <Text style={styles.previewMeta}>
-              Anfitrião: {preview.hostNickname} • {preview.playerCount}/{preview.maxPlayers} jogadores
+              Anfitrião: {preview.hostNickname} · {preview.playerCount}/{preview.maxPlayers} jogadores
             </Text>
           </View>
         ) : code.length === 5 && preview && !preview.exists ? (
-          <Text style={styles.errorText}>Nenhuma sala ativa encontrada com o código {code}.</Text>
+          <View style={styles.errorRow}>
+            <Icon name="alert-circle" size={16} color={COLORS.danger} />
+            <Text style={styles.errorText}>
+              Nenhuma sala ativa encontrada com o código {code}.
+            </Text>
+          </View>
         ) : null}
 
-        {lastError ? <Text style={styles.errorText}>{lastError}</Text> : null}
+        {lastError ? (
+          <View style={styles.errorRow}>
+            <Icon name="alert-circle" size={16} color={COLORS.danger} />
+            <Text style={styles.errorText}>{lastError}</Text>
+          </View>
+        ) : null}
 
-        <Pressable onPress={() => setProfileModalOpen(true)} style={styles.profileRow}>
-          <Text style={styles.profileText}>
-            Entrando como: <Text style={styles.profileHighlight}>{avatar} {nickname || 'Definir apelido'}</Text>
-          </Text>
+        <Pressable
+          onPress={() => setProfileModalOpen(true)}
+          style={({ pressed }) => [styles.profileRow, pressed && { opacity: 0.85 }]}
+        >
+          <View style={styles.profileLeft}>
+            <Text style={styles.profileEmoji}>{avatar}</Text>
+            <View>
+              <Text style={styles.profileMeta}>Entrando como</Text>
+              <Text style={styles.profileHighlight}>
+                {nickname || 'Definir apelido'}
+              </Text>
+            </View>
+          </View>
           <Text style={styles.editLink}>Alterar</Text>
         </Pressable>
 
         <NarodaButton
-          label="Entrar na Roda"
-          accentColor={COLORS.brandSecondary}
+          label="Entrar na sala"
           loading={joining}
           disabled={code.length !== 5}
           onPress={handleJoin}
@@ -166,37 +202,85 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.bgPrimary },
   container: {
     flex: 1,
-    padding: SPACING.xl,
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.xl,
+    paddingBottom: SPACING.xxxl,
     maxWidth: 520,
     width: '100%',
     alignSelf: 'center',
   },
-  backText: { color: COLORS.textSecondary, fontSize: 15, fontWeight: '700', marginBottom: SPACING.xl },
-  title: { color: COLORS.textPrimary, fontSize: 30, fontWeight: '900' },
-  subtitle: { color: COLORS.textSecondary, fontSize: 15, marginTop: 4, marginBottom: SPACING.xl },
+  title: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.textPrimary,
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+  },
+  subtitle: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 6,
+    marginBottom: SPACING.xl,
+  },
   codeInput: {
+    fontFamily: FONT_FAMILY.mono,
+    fontVariant: ['tabular-nums'],
     backgroundColor: COLORS.bgCard,
     borderRadius: RADII.lg,
-    borderWidth: 2,
-    borderColor: COLORS.brandSecondary,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderStrong,
     color: COLORS.textPrimary,
-    fontSize: 34,
-    fontWeight: '900',
-    letterSpacing: 8,
+    fontSize: 36,
+    fontWeight: '800',
+    letterSpacing: 10,
     textAlign: 'center',
-    paddingVertical: SPACING.lg,
+    paddingVertical: SPACING.xl,
+    paddingHorizontal: SPACING.lg,
+  },
+  codeInputFocused: {
+    borderColor: COLORS.brandPrimary,
   },
   previewCard: {
-    backgroundColor: COLORS.purpleSoft,
-    borderColor: COLORS.brandSecondary,
+    backgroundColor: COLORS.bgCard,
+    borderColor: COLORS.border,
     borderWidth: 1,
+    borderLeftWidth: 3,
     borderRadius: RADII.md,
-    padding: SPACING.md,
+    padding: SPACING.lg,
     marginTop: SPACING.md,
   },
-  previewGame: { color: COLORS.textPrimary, fontSize: 16, fontWeight: '800' },
-  previewMeta: { color: COLORS.textSecondary, fontSize: 13, marginTop: 2 },
-  errorText: { color: COLORS.gameImpostor, fontSize: 14, fontWeight: '700', marginTop: SPACING.md },
+  previewGame: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.textPrimary,
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  previewMeta: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
+  },
+  errorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: SPACING.md,
+    backgroundColor: COLORS.dangerSoft,
+    borderRadius: RADII.sm,
+    padding: SPACING.md,
+  },
+  errorText: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: '500',
+    flex: 1,
+  },
   profileRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -208,7 +292,30 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     marginTop: SPACING.xl,
   },
-  profileText: { color: COLORS.textSecondary, fontSize: 14 },
-  profileHighlight: { color: COLORS.textPrimary, fontWeight: '800' },
-  editLink: { color: COLORS.brandPrimary, fontSize: 14, fontWeight: '800' },
+  profileLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+  },
+  profileEmoji: {
+    fontSize: 22,
+  },
+  profileMeta: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textMuted,
+    fontSize: 12,
+  },
+  profileHighlight: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  editLink: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.brandPrimary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
 });

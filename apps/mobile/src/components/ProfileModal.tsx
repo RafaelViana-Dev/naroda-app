@@ -8,7 +8,8 @@ import {
   View,
 } from 'react-native';
 import { AVATAR_OPTIONS } from '@naroda/shared';
-import { COLORS, RADII, SPACING } from '../theme/tokens';
+import { COLORS, FONT_FAMILY, RADII, SPACING } from '../theme/tokens';
+import { Icon } from './Icon';
 import { NarodaButton } from './NarodaButton';
 
 interface ProfileModalProps {
@@ -24,26 +25,28 @@ export function ProfileModal({
   visible,
   initialNickname,
   initialAvatar,
-  title = 'Seu Perfil na Roda',
+  title = 'Seu perfil na roda',
   onSave,
   onClose,
 }: ProfileModalProps) {
   const [nickname, setNickname] = useState(initialNickname);
   const [avatar, setAvatar] = useState(initialAvatar || AVATAR_OPTIONS[0]);
   const [error, setError] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
 
   useEffect(() => {
     if (visible) {
       setNickname(initialNickname);
       setAvatar(initialAvatar || AVATAR_OPTIONS[0]);
       setError(null);
+      setFocused(false);
     }
   }, [visible, initialNickname, initialAvatar]);
 
   const handleSave = () => {
     const clean = nickname.trim();
     if (clean.length < 2) {
-      setError('Escolha um apelido com pelo menos 2 letras.');
+      setError('Use um apelido com pelo menos 2 letras.');
       return;
     }
     onSave(clean.slice(0, 16), avatar);
@@ -53,8 +56,21 @@ export function ProfileModal({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>Sem cadastro, sem senha — só apelido e avatar.</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>{title}</Text>
+            {onClose ? (
+              <Pressable
+                onPress={onClose}
+                hitSlop={10}
+                style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
+              >
+                <Icon name="x" size={18} color={COLORS.textSecondary} />
+              </Pressable>
+            ) : null}
+          </View>
+          <Text style={styles.subtitle}>
+            Sem cadastro nem senha. Escolha seu apelido e avatar.
+          </Text>
 
           <TextInput
             value={nickname}
@@ -62,15 +78,17 @@ export function ProfileModal({
               setNickname(text);
               setError(null);
             }}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             placeholder="Seu apelido (ex.: Rafa)"
             placeholderTextColor={COLORS.textMuted}
             maxLength={16}
             autoCapitalize="words"
-            style={styles.input}
+            style={[styles.input, focused && styles.inputFocused]}
           />
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
-          <Text style={styles.sectionLabel}>Escolha seu avatar</Text>
+          <Text style={styles.sectionLabel}>Avatar</Text>
           <View style={styles.avatarGrid}>
             {AVATAR_OPTIONS.map((emoji) => {
               const selected = emoji === avatar;
@@ -86,15 +104,7 @@ export function ProfileModal({
             })}
           </View>
 
-          <NarodaButton label="Salvar e Continuar" onPress={handleSave} />
-          {onClose ? (
-            <NarodaButton
-              label="Cancelar"
-              variant="ghost"
-              onPress={onClose}
-              style={{ marginTop: SPACING.sm, minHeight: 44 }}
-            />
-          ) : null}
+          <NarodaButton label="Salvar perfil" onPress={handleSave} />
         </View>
       </View>
     </Modal>
@@ -104,7 +114,7 @@ export function ProfileModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 12, 0.85)',
+    backgroundColor: 'rgba(8, 7, 6, 0.82)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: SPACING.xl,
@@ -113,35 +123,57 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 420,
     backgroundColor: COLORS.bgCard,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.xl,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderStrong,
     padding: SPACING.xl,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
   title: {
+    fontFamily: FONT_FAMILY.display,
     color: COLORS.textPrimary,
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.bgElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   subtitle: {
+    fontFamily: FONT_FAMILY.body,
     color: COLORS.textSecondary,
     fontSize: 14,
-    marginTop: 4,
+    marginTop: 6,
     marginBottom: SPACING.lg,
+    lineHeight: 20,
   },
   input: {
+    fontFamily: FONT_FAMILY.body,
     backgroundColor: COLORS.bgElevated,
     borderRadius: RADII.sm,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderStrong,
     color: COLORS.textPrimary,
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '600',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
   },
+  inputFocused: {
+    borderColor: COLORS.brandPrimary,
+  },
   error: {
-    color: COLORS.gameImpostor,
+    color: COLORS.danger,
     fontSize: 13,
     fontWeight: '600',
     marginTop: SPACING.xs,
@@ -149,7 +181,7 @@ const styles = StyleSheet.create({
   sectionLabel: {
     color: COLORS.textSecondary,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     marginTop: SPACING.lg,
     marginBottom: SPACING.sm,
   },
@@ -160,13 +192,13 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xl,
   },
   avatarItem: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 48,
+    height: 48,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.bgElevated,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: 'transparent',
   },
   avatarSelected: {
