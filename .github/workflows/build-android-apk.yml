@@ -2,12 +2,6 @@ name: Gerar APK Android (NaRoda)
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - "apps/mobile/**"
-      - "packages/shared/**"
-      - ".github/workflows/build-android-apk.yml"
     tags:
       - "v*"
   workflow_dispatch:
@@ -54,6 +48,9 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
+      - name: Configurar cache do Gradle
+        uses: gradle/actions/setup-gradle@v6
+
       - name: Preparar Android SDK nativo do runner
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -90,11 +87,15 @@ jobs:
           # O prebuild gera o arquivo SEM quebra de linha no final. Sem esta linha em branco,
           # o echo abaixo cola o texto em "expo.inlineModules.watchedDirectories=[]" e quebra o build.
           printf '\n' >> "$GRADLE_PROPS"
-          sed -i '/^org.gradle.jvmargs=/d' "$GRADLE_PROPS"
+          sed -i '/^org.gradle.jvmargs=/d; /^org.gradle.caching=/d; /^org.gradle.parallel=/d; /^reactNativeArchitectures=/d' "$GRADLE_PROPS"
           printf 'org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8\n' >> "$GRADLE_PROPS"
+          printf 'org.gradle.caching=true\n' >> "$GRADLE_PROPS"
+          printf 'org.gradle.parallel=true\n' >> "$GRADLE_PROPS"
+          printf 'reactNativeArchitectures=arm64-v8a,armeabi-v7a\n' >> "$GRADLE_PROPS"
           echo "--- gradle.properties (últimas linhas) ---"
-          tail -n 6 "$GRADLE_PROPS"
+          tail -n 10 "$GRADLE_PROPS"
           grep -q '^expo.inlineModules.watchedDirectories=\[\]$' "$GRADLE_PROPS" || { echo "ERRO: watchedDirectories corrompido"; exit 1; }
+          grep -q '^reactNativeArchitectures=arm64-v8a,armeabi-v7a$' "$GRADLE_PROPS" || { echo "ERRO: reactNativeArchitectures não aplicado"; exit 1; }
 
       - name: Compilar APK standalone (assembleRelease)
         env:
@@ -117,7 +118,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publicar Release fixa (latest/download/NaRoda.apk)
-        if: github.event_name == 'push' || github.event.inputs.create_release == true
+        if: github.event_name == 'push' || inputs.create_release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag || 'v1.0.0' }}
