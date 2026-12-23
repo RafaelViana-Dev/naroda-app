@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     region: oregon
-    buildCommand: corepack enable && pnpm install && pnpm --filter @naroda/shared build && pnpm --filter @naroda/api prisma:generate && pnpm --filter @naroda/api build
+    buildCommand: mkdir -p $HOME/bin && corepack enable --install-directory $HOME/bin && export PATH=$HOME/bin:$PATH && pnpm install && pnpm --filter @naroda/shared build && pnpm --filter @naroda/api prisma:generate && pnpm --filter @naroda/api build
     startCommand: node apps/api/dist/main.js
     healthCheckPath: /api/health
     autoDeploy: true
