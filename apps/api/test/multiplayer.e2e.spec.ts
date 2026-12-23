@@ -1,0 +1,250 @@
+import 'reflect-metadata';
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import {
+  AckResponse,
+  ImpostorPrivateRole,
+  RoomPublicState,
+} from '@naroda/shared';
+import { io, Socket } from 'socket.io-client';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AppModule } from '../src/app.module';
+
+function emitWithAck<T>(socket: Socket, event: string, payload: unknown): Promise<AckResponse<T>> {
+  return new Promise((resolve) => {
+    socket.emit(event, payload, (res: AckResponse<T>) => resolve(res));
+  });
+}
+
+function waitForEvent<T>(socket: Socket, event: string, predicate?: (data: T) => boolean): Promise<T> {
+  return new Promise((resolve) => {
+    const handler = (data: T) => {
+      if (!predicate || predicate(data)) {
+        socket.off(event, handler);
+        resolve(data);
+      }
+    };
+    socket.on(event, handler);
+  });
+}
+
+describe('NaRoda Multiplayer E2E (NestJS + Socket.IO real)', () => {
+  let app: INestApplication;
+  let baseUrl: string;
+  const sockets: Socket[] = [];
+
+  beforeAll(async () => {
+    process.env.NARODA_ROULETTE_MS = '80';
+    delete process.env.DATABASE_URL;
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api');
+    await app.listen(0, '127.0.0.1');
+    const server = app.getHttpServer() as { address: () => { port: number } };
+    const addr = server.address();
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  afterAll(async () => {
+    for (const s of sockets) {
+      s.disconnect();
+    }
+    if (app) {
+      await app.close();
+    }
+  });
+
+  async function connectClient(playerId: string): Promise<Socket> {
+    const socket = io(baseUrl, {
+      auth: { playerId },
+      transports: ['websocket'],
+      forceNew: true,
+    });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('connect', () => resolve());
+      socket.once('connect_error', reject);
+    });
+    return socket;
+  }
+
+  it('responde /api/health e /api/catalog/bootstrap mesmo sem PostgreSQL local', async () => {
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    expect(healthRes.status).toBe(200);
+    const health = (await healthRes.json()) as { status: string; dbConnected: boolean };
+    expect(health.status).toBe('ok');
+    expect(health.dbConnected).toBe(false);
+
+    const catRes = await fetch(`${baseUrl}/api/catalog/bootstrap`);
+    expect(catRes.status).toBe(200);
+    const cat = (await catRes.json()) as { whoAmIDecks: unknown[]; impostorPairs: unknown[]; adedonhaCategories: unknown[] };
+    expect(cat.whoAmIDecks.length).toBe(6);
+    expect(cat.impostorPairs.length).toBeGreaterThanOrEqual(60);
+    expect(cat.adedonhaCategories.length).toBe(36);
+  });
+
+  it('simula partida completa de Adedonha e Quem é o Impostor com 3 clientes reais', async () => {
+    const c1 = await connectClient('e2e-p1');
+    const c2 = await connectClient('e2e-p2');
+    const c3 = await connectClient('e2e-p3');
+
+    const createRes = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:create', {
+      playerId: 'e2e-p1',
+      nickname: 'Rafael',
+      avatar: '😎',
+      gameType: 'ADEDONHA',
+    });
+    expect(createRes.ok).toBe(true);
+    if (!createRes.ok) return;
+    const roomCode = createRes.data.room.code;
+
+    const j2 = await emitWithAck<{ room: RoomPublicState }>(c2, 'room:join', {
+      roomCode,
+      playerId: 'e2e-p2',
+      nickname: 'rafael', // testa deduplicação automática
+      avatar: '🔥',
+    });
+    expect(j2.ok).toBe(true);
+    if (j2.ok) {
+      expect(j2.data.room.players.find((p) => p.playerId === 'e2e-p2')?.nickname).toBe('rafael 2');
+    }
+
+    const j3 = await emitWithAck<{ room: RoomPublicState }>(c3, 'room:join', {
+      roomCode,
+      playerId: 'e2e-p3',
+      nickname: 'Bia',
+      avatar: '🤩',
+    });
+    expect(j3.ok).toBe(true);
+
+    // Configura Adedonha com 4 categorias e 1 rodada (ou mínimo permitido 3)
+    const upd = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:update_settings', {
+      roomCode,
+      adedonhaSettings: {
+        selectedCategories: ['Nome', 'Animal', 'Comida', 'Cor'],
+        totalRounds: 3,
+        roundTimeLimitSeconds: 0,
+      },
+    });
+    expect(upd.ok).toBe(true);
+
+    const typingPromise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) => r.adedonha?.phase === 'TYPING',
+    );
+    const startAdedonha = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:start_game', {
+      roomCode,
+    });
+    expect(startAdedonha.ok).toBe(true);
+
+    const typingRoom = await typingPromise;
+    const letter = typingRoom.adedonha!.currentLetter;
+    const validWord = (suffix: string) => `${letter}${suffix}`;
+
+    const stoppedPromise = waitForEvent(c2, 'adedonha:stopped');
+    const stopAck = await emitWithAck(c1, 'adedonha:call_stop', {
+      roomCode,
+      answers: {
+        'cat-1': validWord('na'),
+        'cat-2': validWord('ra'),
+        'cat-3': validWord('pa'),
+        'cat-4': validWord('zul'),
+      },
+    });
+    expect(stopAck.ok).toBe(true);
+    await stoppedPromise;
+
+    const reviewPromise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) => r.adedonha?.phase === 'REVIEW_AND_VOTING',
+    );
+    await emitWithAck(c2, 'adedonha:submit_answers', {
+      roomCode,
+      answers: {
+        'cat-1': validWord('na'), // repete com c1
+        'cat-2': validWord('to'),
+        'cat-3': validWord('sa'),
+        'cat-4': validWord('mel'),
+      },
+    });
+    await emitWithAck(c3, 'adedonha:submit_answers', {
+      roomCode,
+      answers: {
+        'cat-1': validWord('lu'),
+        'cat-2': validWord('ja'),
+        'cat-3': validWord('ma'),
+        'cat-4': validWord('cor'),
+      },
+    });
+    const reviewRoom = await reviewPromise;
+    expect(reviewRoom.adedonha?.reviews).toHaveLength(4);
+
+    // Volta ao Lobby e testa Quem é o Impostor?
+    const lobbyAck = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:back_to_lobby', {
+      roomCode,
+    });
+    expect(lobbyAck.ok).toBe(true);
+    await emitWithAck(c1, 'room:update_settings', {
+      roomCode,
+      gameType: 'IMPOSTOR',
+      impostorSettings: { variant: 'CLASSIC', numImpostors: 1, discussionSeconds: 0 },
+    });
+
+    const role1Promise = waitForEvent<ImpostorPrivateRole>(c1, 'impostor:role_assigned');
+    const role2Promise = waitForEvent<ImpostorPrivateRole>(c2, 'impostor:role_assigned');
+    const role3Promise = waitForEvent<ImpostorPrivateRole>(c3, 'impostor:role_assigned');
+    const startImp = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:start_game', {
+      roomCode,
+    });
+    expect(startImp.ok).toBe(true);
+
+    const [r1, r2, r3] = await Promise.all([role1Promise, role2Promise, role3Promise]);
+    const roles = [r1, r2, r3];
+    expect(roles.filter((r) => r.role === 'IMPOSTOR')).toHaveLength(1);
+    expect(roles.filter((r) => r.role === 'CITIZEN')).toHaveLength(2);
+
+    // Confirma cartas -> vai automaticamente para DISCUSSION
+    const discussPromise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) => r.impostor?.phase === 'DISCUSSION',
+    );
+    await emitWithAck(c1, 'impostor:confirm_role', { roomCode });
+    await emitWithAck(c2, 'impostor:confirm_role', { roomCode });
+    await emitWithAck(c3, 'impostor:confirm_role', { roomCode });
+    await discussPromise;
+
+    await emitWithAck(c1, 'impostor:start_voting', { roomCode });
+    const playerIds = ['e2e-p1', 'e2e-p2', 'e2e-p3'];
+    const impostorIdx = roles.findIndex((r) => r.role === 'IMPOSTOR');
+    const impostorId = playerIds[impostorIdx];
+    const socketsList = [c1, c2, c3];
+
+    const lastGuessPromise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) => r.impostor?.phase === 'LAST_GUESS',
+    );
+    for (let i = 0; i < 3; i += 1) {
+      const target =
+        playerIds[i] === impostorId ? playerIds[(i + 1) % 3] : impostorId;
+      await emitWithAck(socketsList[i], 'impostor:cast_vote', { roomCode, targetPlayerId: target });
+    }
+    await lastGuessPromise;
+
+    const finalPromise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) => r.impostor?.phase === 'RESOLUTION',
+    );
+    await emitWithAck(c1, 'impostor:submit_last_guess', { roomCode, guessedCorrectly: false });
+    const finalRoom = await finalPromise;
+    expect(finalRoom.impostor?.roundResult?.winner).toBe('CITIZENS');
+    expect(finalRoom.status).toBe('FINISHED');
+  });
+});

@@ -1,0 +1,23 @@
+{
+  "name": "naroda-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NaRoda-App — Hub mobile de party games presenciais (1 celular offline e multiplayer em tempo real) com custo R$ 0,00.",
+  "packageManager": "pnpm@11.16.0",
+  "scripts": {
+    "build:shared": "pnpm --filter @naroda/shared build",
+    "build:api": "pnpm --filter @naroda/api build",
+    "build": "pnpm build:shared && pnpm build:api",
+    "dev:api": "pnpm build:shared && pnpm --filter @naroda/api dev",
+    "dev:mobile": "pnpm --filter @naroda/mobile start",
+    "dev:web": "pnpm --filter @naroda/mobile web",
+    "typecheck": "pnpm build:shared && pnpm -r typecheck",
+    "test": "pnpm build:shared && pnpm -r test",
+    "db:generate": "pnpm --filter @naroda/api prisma:generate",
+    "db:push": "pnpm --filter @naroda/api prisma:push",
+    "db:seed": "pnpm build:shared && pnpm --filter @naroda/api prisma:seed",
+    "apk:login": "npx --yes eas-cli@latest login",
+    "apk:cloud": "powershell -ExecutionPolicy Bypass -File ./scripts/gerar-apk.ps1",
+    "jogar:wifi": "powershell -ExecutionPolicy Bypass -File ./scripts/rodar-wifi.ps1"
+  }
+}

@@ -1,0 +1,56 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ContentMeta {
+  id             String   @id @default("default")
+  contentVersion String
+  updatedAt      DateTime @updatedAt
+}
+
+model WhoAmIDeck {
+  id          String       @id
+  slug        String       @unique
+  name        String
+  description String
+  emoji       String
+  colorHex    String
+  isActive    Boolean      @default(true)
+  sortOrder   Int          @default(0)
+  cards       WhoAmICard[]
+}
+
+model WhoAmICard {
+  id         String     @id
+  deckId     String
+  text       String
+  difficulty String     @default("EASY")
+  isActive   Boolean    @default(true)
+  deck       WhoAmIDeck @relation(fields: [deckId], references: [id], onDelete: Cascade)
+
+  @@index([deckId])
+}
+
+model ImpostorWordPair {
+  id           String  @id
+  category     String
+  citizenWord  String
+  impostorWord String
+  difficulty   String  @default("MEDIUM")
+  isActive     Boolean @default(true)
+
+  @@index([category])
+}
+
+model AdedonhaCategory {
+  id        String  @id
+  name      String  @unique
+  isDefault Boolean @default(false)
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+}

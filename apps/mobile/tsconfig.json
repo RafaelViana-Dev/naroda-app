@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "allowSyntheticDefaultImports": true
+  },
+  "include": ["app/**/*", "src/**/*", "expo-env.d.ts"],
+  "exclude": ["node_modules", "dist", "dist-web-check"]
+}

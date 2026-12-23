@@ -1,0 +1,176 @@
+import 'reflect-metadata';
+import {
+  DEFAULT_ADEDONHA_SETTINGS,
+  DEFAULT_CATALOG,
+  DEFAULT_IMPOSTOR_SETTINGS,
+  PlayerInRoom,
+} from '@naroda/shared';
+import { describe, expect, it } from 'vitest';
+import { AdedonhaEngine } from '../src/games/adedonha.engine';
+import { ImpostorEngine } from '../src/games/impostor.engine';
+
+function makePlayers(names: string[]): PlayerInRoom[] {
+  return names.map((nickname, idx) => ({
+    playerId: `p-${idx + 1}`,
+    nickname,
+    avatar: '😎',
+    isHost: idx === 0,
+    connectionStatus: 'CONNECTED',
+    waitingNextRound: false,
+    score: 0,
+    joinedAt: 1000 + idx,
+  }));
+}
+
+describe('ImpostorEngine', () => {
+  it('nunca vaza impostorIds nem secretWord no estado público antes de RESOLUTION', () => {
+    const players = makePlayers(['Ana', 'Beto', 'Caio', 'Duda']);
+    const state = ImpostorEngine.createRound(
+      1,
+      players,
+      { ...DEFAULT_IMPOSTOR_SETTINGS, variant: 'CLASSIC', showCategoryToImpostor: false },
+      DEFAULT_CATALOG.impostorPairs,
+      new Set(),
+    );
+
+    const pub = ImpostorEngine.toPublicState(state);
+    expect(pub.phase).toBe('ROLE_REVEAL');
+    expect(pub.roundResult).toBeNull();
+    expect(pub.categoryHint).toBeNull();
+    expect(JSON.stringify(pub)).not.toContain(state.pair.citizenWord);
+
+    const impostorId = Array.from(state.impostorIds)[0];
+    const citizenId = players.find((p) => p.playerId !== impostorId)!.playerId;
+    expect(ImpostorEngine.getPrivateRole(state, 'RODA7', impostorId)?.secretWord).toBeUndefined();
+    expect(ImpostorEngine.getPrivateRole(state, 'RODA7', citizenId)?.secretWord).toBe(
+      state.pair.citizenWord,
+    );
+  });
+
+  it('executa Último Chute do Impostor e aplica pontuação correta de roubo', () => {
+    const players = makePlayers(['Ana', 'Beto', 'Caio', 'Duda']);
+    const state = ImpostorEngine.createRound(
+      1,
+      players,
+      { ...DEFAULT_IMPOSTOR_SETTINGS, variant: 'CLASSIC', eliminationMode: 'SINGLE_SHOT' },
+      DEFAULT_CATALOG.impostorPairs,
+      new Set(),
+    );
+    const impostorId = Array.from(state.impostorIds)[0];
+    const citizens = players.filter((p) => p.playerId !== impostorId);
+
+    ImpostorEngine.startDiscussion(state);
+    ImpostorEngine.startVoting(state);
+
+    // Todos os cidadãos votam no impostor
+    for (const c of citizens) {
+      expect(ImpostorEngine.castVote(state, c.playerId, impostorId, players).ok).toBe(true);
+    }
+    // Autovoto deve ser recusado
+    const selfVote = ImpostorEngine.castVote(state, impostorId, impostorId, players);
+    expect(selfVote.ok).toBe(false);
+    // Impostor vota em um cidadão
+    expect(ImpostorEngine.castVote(state, impostorId, citizens[0].playerId, players).ok).toBe(true);
+
+    const voteRes = ImpostorEngine.resolveVoting(state, players);
+    expect(voteRes.needsLastGuess).toBe(true);
+    expect(state.phase).toBe('LAST_GUESS');
+
+    ImpostorEngine.submitLastGuess(state, players, true);
+    expect(state.phase).toBe('RESOLUTION');
+    expect(state.roundResult?.winner).toBe('IMPOSTOR_STEAL');
+    expect(players.find((p) => p.playerId === impostorId)?.score).toBe(2);
+    for (const c of citizens) {
+      expect(c.score).toBe(1);
+    }
+  });
+});
+
+describe('AdedonhaEngine', () => {
+  it('faz lock atômico no primeiro STOP válido e pontua 10/5/0 com normalização PT-BR', () => {
+    const players = makePlayers(['Ana', 'Beto', 'Caio']);
+    const settings = {
+      ...DEFAULT_ADEDONHA_SETTINGS,
+      selectedCategories: ['Nome', 'Animal', 'Comida', 'CEP (Lugar)'],
+      totalRounds: 3,
+    };
+    const state = AdedonhaEngine.createRound(1, ['p-1', 'p-2', 'p-3'], settings, []);
+    // Fixa letra A para previsibilidade do teste
+    state.currentLetter = 'A';
+    AdedonhaEngine.enterTyping(state);
+
+    const invalidStop = AdedonhaEngine.callStop(state, 'p-1', 'Ana', {
+      'cat-1': 'Ana',
+      'cat-2': 'aaa', // spam
+      'cat-3': 'Arroz',
+      'cat-4': 'Acre',
+    });
+    expect(invalidStop.ok).toBe(false);
+
+    const firstStop = AdedonhaEngine.callStop(state, 'p-1', 'Ana', {
+      'cat-1': 'Ana',
+      'cat-2': 'Águia',
+      'cat-3': 'Arroz',
+      'cat-4': 'Acre',
+    });
+    expect(firstStop.ok).toBe(true);
+
+    // Segundo STOP concorrente precisa ser rejeitado pelo lock atômico
+    const secondStop = AdedonhaEngine.callStop(state, 'p-2', 'Beto', {
+      'cat-1': 'Arthur',
+      'cat-2': 'Arara',
+      'cat-3': 'Abacaxi',
+      'cat-4': 'Amazonas',
+    });
+    expect(secondStop.ok).toBe(false);
+
+    AdedonhaEngine.submitAnswers(
+      state,
+      'p-2',
+      {
+        'cat-1': 'Arthur',
+        'cat-2': 'aguia', // empata com Águia -> 5 pts cada
+        'cat-3': 'Armário', // será contestada
+        'cat-4': 'Acre', // empata com Acre -> 5 pts cada
+      },
+      ['p-1', 'p-2', 'p-3'],
+    );
+    const submit3 = AdedonhaEngine.submitAnswers(
+      state,
+      'p-3',
+      {
+        'cat-1': 'Alice',
+        'cat-2': '', // vazia -> 0 pts
+        'cat-3': 'Abacate',
+        'cat-4': 'Bahia', // letra errada -> 0 pts
+      },
+      ['p-1', 'p-2', 'p-3'],
+    );
+    expect(submit3.allCollected).toBe(true);
+
+    AdedonhaEngine.finalizeCollection(state, players, ['p-1', 'p-2', 'p-3']);
+    expect(state.phase).toBe('REVIEW_AND_VOTING');
+
+    // Contestar "Armário" na categoria Comida (cat-3)
+    expect(AdedonhaEngine.toggleReject(state, 'p-1', 'cat-3', 'armario', ['p-1', 'p-2', 'p-3']).ok).toBe(true);
+    const comidaReview = state.reviews.find((r) => r.categoryId === 'cat-3')!;
+    const armarioGroup = comidaReview.groups.find((g) => g.normalizedAnswer === 'armario')!;
+    expect(armarioGroup.isRejected).toBe(true);
+    expect(armarioGroup.entries[0].points).toBe(0);
+
+    // Avança pelas 4 categorias até o placar da rodada
+    AdedonhaEngine.nextCategory(state, players);
+    AdedonhaEngine.nextCategory(state, players);
+    AdedonhaEngine.nextCategory(state, players);
+    const end = AdedonhaEngine.nextCategory(state, players);
+    expect(end.movedToScoreboard).toBe(true);
+    expect(state.phase).toBe('ROUND_SCOREBOARD');
+
+    // Ana: Nome(10) + Animal(5) + Comida(10) + CEP(5) = 30
+    expect(players.find((p) => p.playerId === 'p-1')?.score).toBe(30);
+    // Beto: Nome(10) + Animal(5) + Comida(0 anulada) + CEP(5) = 20
+    expect(players.find((p) => p.playerId === 'p-2')?.score).toBe(20);
+    // Caio: Nome(10) + Animal(0 vazia) + Comida(10) + CEP(0 letra errada) = 20
+    expect(players.find((p) => p.playerId === 'p-3')?.score).toBe(20);
+  });
+});

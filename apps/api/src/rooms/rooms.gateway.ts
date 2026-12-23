@@ -1,0 +1,900 @@
+import { Inject, Logger } from '@nestjs/common';
+import {
+  ConnectedSocket,
+  MessageBody,
+  OnGatewayConnection,
+  OnGatewayDisconnect,
+  OnGatewayInit,
+  SubscribeMessage,
+  WebSocketGateway,
+  WebSocketServer,
+} from '@nestjs/websockets';
+import {
+  AckResponse,
+  AdedonhaAnswersPayloadSchema,
+  AdedonhaResolveDisputeSchema,
+  AdedonhaToggleRejectSchema,
+  ImpostorCastVoteSchema,
+  ImpostorLastGuessSchema,
+  ImpostorPrivateRole,
+  NarodaErrorCode,
+  RoomCodeOnlySchema,
+  RoomCreatePayloadSchema,
+  RoomJoinPayloadSchema,
+  RoomKickPlayerSchema,
+  RoomPublicState,
+  RoomReconnectPayloadSchema,
+  RoomUpdateSettingsSchema,
+} from '@naroda/shared';
+import { Server, Socket } from 'socket.io';
+import { CatalogService } from '../catalog/catalog.service';
+import { AdedonhaEngine } from '../games/adedonha.engine';
+import { ImpostorEngine } from '../games/impostor.engine';
+import {
+  DISCONNECT_GRACE_MS,
+  InternalRoom,
+  RoomStoreService,
+} from './room-store.service';
+
+interface SocketSession {
+  playerId: string;
+  roomCode?: string;
+}
+
+@WebSocketGateway({
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST'],
+  },
+})
+export class RoomsGateway
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
+{
+  private readonly logger = new Logger(RoomsGateway.name);
+  private readonly socketByPlayerId = new Map<string, string>();
+  private readonly playerSessionBySocketId = new Map<string, SocketSession>();
+
+  @WebSocketServer()
+  public server!: Server;
+
+  constructor(
+    @Inject(RoomStoreService) private readonly roomStore: RoomStoreService,
+    @Inject(CatalogService) private readonly catalogService: CatalogService,
+  ) {}
+
+  afterInit(server: Server): void {
+    this.server = server;
+    this.logger.log('Socket.IO Gateway inicializado.');
+  }
+
+  handleConnection(client: Socket): void {
+    const authPlayerId =
+      typeof client.handshake.auth?.playerId === 'string'
+        ? client.handshake.auth.playerId.trim()
+        : '';
+    if (authPlayerId) {
+      this.bindPlayerSocket(client.id, authPlayerId);
+    }
+  }
+
+  handleDisconnect(client: Socket): void {
+    const session = this.playerSessionBySocketId.get(client.id);
+    this.playerSessionBySocketId.delete(client.id);
+    if (!session) {
+      return;
+    }
+
+    // Só marca como offline se este socket ainda for o ativo desse playerId
+    if (this.socketByPlayerId.get(session.playerId) === client.id) {
+      this.socketByPlayerId.delete(session.playerId);
+      if (session.roomCode) {
+        const room = this.roomStore.getRoom(session.roomCode);
+        if (room) {
+          this.roomStore.markDisconnected(room, session.playerId);
+          this.scheduleDisconnectGuards(room, session.playerId);
+          this.broadcastRoomState(room);
+        }
+      }
+    }
+  }
+
+  @SubscribeMessage('room:create')
+  handleCreateRoom(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<{ room: RoomPublicState }> {
+    const parsed = RoomCreatePayloadSchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Dados inválidos.');
+    }
+    const { playerId, nickname, avatar, gameType } = parsed.data;
+    const room = this.roomStore.createRoom(playerId, nickname, avatar, gameType);
+    this.bindPlayerSocket(client.id, playerId, room.code);
+    void client.join(room.code);
+    this.broadcastRoomState(room);
+    return { ok: true, data: { room: this.roomStore.toPublicState(room) } };
+  }
+
+  @SubscribeMessage('room:join')
+  handleJoinRoom(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<{ room: RoomPublicState; privateRole: ImpostorPrivateRole | null }> {
+    const parsed = RoomJoinPayloadSchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Dados inválidos.');
+    }
+    const { roomCode, playerId, nickname, avatar } = parsed.data;
+    const result = this.roomStore.joinRoom(roomCode, playerId, nickname, avatar);
+    if (!result.ok) {
+      return this.fail(result.code, result.message);
+    }
+
+    const { room } = result;
+    this.bindPlayerSocket(client.id, playerId, room.code);
+    void client.join(room.code);
+    const privateRole =
+      room.gameType === 'IMPOSTOR' && room.impostor
+        ? ImpostorEngine.getPrivateRole(room.impostor, room.code, playerId)
+        : null;
+    if (privateRole) {
+      client.emit('impostor:role_assigned', privateRole);
+    }
+    this.broadcastRoomState(room);
+    return {
+      ok: true,
+      data: {
+        room: this.roomStore.toPublicState(room),
+        privateRole,
+      },
+    };
+  }
+
+  @SubscribeMessage('room:reconnect')
+  handleReconnect(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<{ room: RoomPublicState; privateRole: ImpostorPrivateRole | null }> {
+    const parsed = RoomReconnectPayloadSchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Dados de reconexão inválidos.');
+    }
+    const { roomCode, playerId } = parsed.data;
+    const result = this.roomStore.reconnectPlayer(roomCode, playerId);
+    if (!result.ok) {
+      return this.fail(result.code, result.message);
+    }
+    const { room } = result;
+    this.bindPlayerSocket(client.id, playerId, room.code);
+    void client.join(room.code);
+
+    const privateRole =
+      room.gameType === 'IMPOSTOR' && room.impostor
+        ? ImpostorEngine.getPrivateRole(room.impostor, room.code, playerId)
+        : null;
+    if (privateRole) {
+      client.emit('impostor:role_assigned', privateRole);
+    }
+    this.broadcastRoomState(room);
+    return {
+      ok: true,
+      data: {
+        room: this.roomStore.toPublicState(room),
+        privateRole,
+      },
+    };
+  }
+
+  @SubscribeMessage('room:leave')
+  handleLeave(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = RoomCodeOnlySchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
+      return this.fail('UNAUTHORIZED', 'Sessão inválida.');
+    }
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room) {
+      return { ok: true, data: null };
+    }
+    void client.leave(room.code);
+    session.roomCode = undefined;
+    const { deletedRoom, hostMigrated } = this.roomStore.removePlayerVoluntarily(
+      room,
+      session.playerId,
+    );
+    if (!deletedRoom) {
+      if (hostMigrated) {
+        this.server.to(room.code).emit('room:host_migrated', hostMigrated);
+      }
+      this.broadcastRoomState(room);
+    }
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('room:update_settings')
+  handleUpdateSettings(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<{ room: RoomPublicState }> {
+    const parsed = RoomUpdateSettingsSchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Configuração inválida.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    const { room } = check;
+    if (room.status !== 'LOBBY') {
+      return this.fail('INVALID_PHASE', 'Só é possível alterar regras no Lobby.');
+    }
+    this.roomStore.updateSettings(room, {
+      gameType: parsed.data.gameType,
+      impostorSettings: parsed.data.impostorSettings,
+      adedonhaSettings: parsed.data.adedonhaSettings,
+    });
+    this.broadcastRoomState(room);
+    return { ok: true, data: { room: this.roomStore.toPublicState(room) } };
+  }
+
+  @SubscribeMessage('room:kick_player')
+  handleKickPlayer(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = RoomKickPlayerSchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Pedido inválido.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    const { room } = check;
+    const { targetPlayerId } = parsed.data;
+    if (targetPlayerId === room.hostPlayerId) {
+      return this.fail('VALIDATION_ERROR', 'O Host não pode expulsar a si mesmo.');
+    }
+    const targetSocketId = this.socketByPlayerId.get(targetPlayerId);
+    if (targetSocketId) {
+      this.server.to(targetSocketId).emit('room:closed', {
+        roomCode: room.code,
+        reason: 'KICKED',
+        message: 'Você foi removido da sala pelo anfitrião.',
+      });
+      const targetSocket = this.server.sockets.sockets.get(targetSocketId);
+      if (targetSocket) {
+        void targetSocket.leave(room.code);
+      }
+      const targetSession = this.playerSessionBySocketId.get(targetSocketId);
+      if (targetSession) {
+        targetSession.roomCode = undefined;
+      }
+    }
+    this.roomStore.removePlayerVoluntarily(room, targetPlayerId);
+    this.broadcastRoomState(room);
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('room:start_game')
+  async handleStartGame(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): Promise<AckResponse<{ room: RoomPublicState }>> {
+    const parsed = RoomCodeOnlySchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Código inválido.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    return this.startGameForRoom(check.room, true);
+  }
+
+  @SubscribeMessage('room:play_again')
+  async handlePlayAgain(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): Promise<AckResponse<{ room: RoomPublicState }>> {
+    const parsed = RoomCodeOnlySchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Código inválido.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    const keepScores = check.room.gameType === 'IMPOSTOR';
+    return this.startGameForRoom(check.room, !keepScores);
+  }
+
+  @SubscribeMessage('room:back_to_lobby')
+  handleBackToLobby(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<{ room: RoomPublicState }> {
+    const parsed = RoomCodeOnlySchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Código inválido.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    this.roomStore.backToLobby(check.room);
+    this.broadcastRoomState(check.room);
+    return { ok: true, data: { room: this.roomStore.toPublicState(check.room) } };
+  }
+
+  // ==========================================
+  // Quem é o Impostor? (Eventos Privados/Públicos)
+  // ==========================================
+
+  @SubscribeMessage('impostor:confirm_role')
+  handleImpostorConfirmRole(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = RoomCodeOnlySchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
+      return this.fail('VALIDATION_ERROR', 'Requisição inválida.');
+    }
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.impostor) {
+      return this.fail('ROOM_NOT_FOUND', 'Partida não encontrada.');
+    }
+    const connectedIds = new Set(
+      room.players.filter((p) => p.connectionStatus === 'CONNECTED').map((p) => p.playerId),
+    );
+    ImpostorEngine.confirmRole(room.impostor, session.playerId, connectedIds);
+    room.updatedAt = Date.now();
+    this.broadcastRoomState(room);
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('impostor:start_voting')
+  handleImpostorStartVoting(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = RoomCodeOnlySchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Código inválido.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    const { room } = check;
+    if (!room.impostor || room.impostor.phase !== 'DISCUSSION') {
+      return this.fail('INVALID_PHASE', 'Não é possível iniciar a votação agora.');
+    }
+    this.openImpostorVoting(room);
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('impostor:cast_vote')
+  handleImpostorCastVote(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = ImpostorCastVoteSchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
+      return this.fail('VALIDATION_ERROR', 'Voto inválido.');
+    }
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.impostor) {
+      return this.fail('ROOM_NOT_FOUND', 'Partida não encontrada.');
+    }
+    const voteResult = ImpostorEngine.castVote(
+      room.impostor,
+      session.playerId,
+      parsed.data.targetPlayerId,
+      room.players,
+    );
+    if (!voteResult.ok) {
+      return this.fail(voteResult.code, voteResult.message);
+    }
+
+    if (voteResult.votingComplete) {
+      this.finishImpostorVoting(room);
+    } else {
+      room.updatedAt = Date.now();
+      this.broadcastRoomState(room);
+    }
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('impostor:submit_last_guess')
+  handleImpostorLastGuess(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = ImpostorLastGuessSchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Dados inválidos.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    const { room } = check;
+    if (!room.impostor || room.impostor.phase !== 'LAST_GUESS') {
+      return this.fail('INVALID_PHASE', 'A rodada não está aguardando o Último Chute.');
+    }
+    ImpostorEngine.submitLastGuess(room.impostor, room.players, parsed.data.guessedCorrectly);
+    room.status = 'FINISHED';
+    room.updatedAt = Date.now();
+    this.broadcastRoomState(room);
+    return { ok: true, data: null };
+  }
+
+  // ==========================================
+  // Adedonha / Stop! Multiplayer
+  // ==========================================
+
+  @SubscribeMessage('adedonha:call_stop')
+  handleAdedonhaCallStop(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<{ collectDeadlineMs: number }> {
+    const parsed = AdedonhaAnswersPayloadSchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
+      return this.fail('VALIDATION_ERROR', 'Respostas inválidas.');
+    }
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.adedonha) {
+      return this.fail('ROOM_NOT_FOUND', 'Partida não encontrada.');
+    }
+    const player = room.players.find((p) => p.playerId === session.playerId);
+    if (!player) {
+      return this.fail('UNAUTHORIZED', 'Jogador não encontrado na sala.');
+    }
+
+    const stopResult = AdedonhaEngine.callStop(
+      room.adedonha,
+      player.playerId,
+      player.nickname,
+      parsed.data.answers,
+      2500,
+    );
+    if (!stopResult.ok) {
+      return this.fail(stopResult.code, stopResult.message);
+    }
+
+    this.roomStore.clearGameTimers(room);
+    room.updatedAt = Date.now();
+    this.server.to(room.code).emit('adedonha:stopped', {
+      roomCode: room.code,
+      stoppedByPlayerId: player.playerId,
+      stoppedByNickname: player.nickname,
+      reason: 'PLAYER_STOP',
+      collectDeadlineMs: stopResult.collectDeadlineMs,
+    });
+
+    const connectedActiveIds = this.roomStore.getConnectedActiveIds(room);
+    if (
+      connectedActiveIds.length > 0 &&
+      connectedActiveIds.every((id) => room.adedonha?.submissions.has(id))
+    ) {
+      AdedonhaEngine.finalizeCollection(room.adedonha, room.players, connectedActiveIds);
+      this.broadcastRoomState(room);
+    } else {
+      room.timers.collect = setTimeout(() => {
+        if (room.adedonha?.phase === 'STOP_FREEZING') {
+          AdedonhaEngine.finalizeCollection(
+            room.adedonha,
+            room.players,
+            this.roomStore.getConnectedActiveIds(room),
+          );
+          room.updatedAt = Date.now();
+          this.broadcastRoomState(room);
+        }
+      }, 2500);
+      room.timers.collect.unref();
+      this.broadcastRoomState(room);
+    }
+
+    return { ok: true, data: { collectDeadlineMs: stopResult.collectDeadlineMs } };
+  }
+
+  @SubscribeMessage('adedonha:submit_answers')
+  handleAdedonhaSubmitAnswers(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = AdedonhaAnswersPayloadSchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
+      return this.fail('VALIDATION_ERROR', 'Respostas inválidas.');
+    }
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.adedonha) {
+      return this.fail('ROOM_NOT_FOUND', 'Partida não encontrada.');
+    }
+    const connectedActiveIds = this.roomStore.getConnectedActiveIds(room);
+    const result = AdedonhaEngine.submitAnswers(
+      room.adedonha,
+      session.playerId,
+      parsed.data.answers,
+      connectedActiveIds,
+    );
+    if (result.allCollected) {
+      if (room.timers.collect) {
+        clearTimeout(room.timers.collect);
+        room.timers.collect = undefined;
+      }
+      AdedonhaEngine.finalizeCollection(room.adedonha, room.players, connectedActiveIds);
+      room.updatedAt = Date.now();
+      this.broadcastRoomState(room);
+    }
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('adedonha:toggle_reject')
+  handleAdedonhaToggleReject(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = AdedonhaToggleRejectSchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
+      return this.fail('VALIDATION_ERROR', 'Contestação inválida.');
+    }
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.adedonha) {
+      return this.fail('ROOM_NOT_FOUND', 'Partida não encontrada.');
+    }
+    const result = AdedonhaEngine.toggleReject(
+      room.adedonha,
+      session.playerId,
+      parsed.data.categoryId,
+      parsed.data.normalizedAnswer,
+      this.roomStore.getConnectedActiveIds(room),
+    );
+    if (!result.ok) {
+      return this.fail(result.code, result.message);
+    }
+    room.updatedAt = Date.now();
+    this.broadcastRoomState(room);
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('adedonha:resolve_dispute')
+  handleAdedonhaResolveDispute(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = AdedonhaResolveDisputeSchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Dados inválidos.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    const { room } = check;
+    if (!room.adedonha) {
+      return this.fail('INVALID_PHASE', 'Partida de Adedonha não ativa.');
+    }
+    const result = AdedonhaEngine.resolveDispute(
+      room.adedonha,
+      parsed.data.categoryId,
+      parsed.data.normalizedAnswer,
+      parsed.data.rejected,
+    );
+    if (!result.ok) {
+      return this.fail(result.code, result.message);
+    }
+    room.updatedAt = Date.now();
+    this.broadcastRoomState(room);
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('adedonha:next_category')
+  handleAdedonhaNextCategory(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = RoomCodeOnlySchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Código inválido.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    const { room } = check;
+    if (!room.adedonha) {
+      return this.fail('INVALID_PHASE', 'Partida não encontrada.');
+    }
+    const { isFinalRound } = AdedonhaEngine.nextCategory(room.adedonha, room.players);
+    if (isFinalRound) {
+      room.status = 'FINISHED';
+    }
+    room.updatedAt = Date.now();
+    this.broadcastRoomState(room);
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('adedonha:next_round')
+  handleAdedonhaNextRound(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = RoomCodeOnlySchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Código inválido.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    const { room } = check;
+    if (!room.adedonha || room.adedonha.phase !== 'ROUND_SCOREBOARD') {
+      return this.fail('INVALID_PHASE', 'Não é possível avançar de rodada agora.');
+    }
+    if (room.adedonha.roundNumber >= room.adedonha.totalRounds) {
+      room.status = 'FINISHED';
+      this.broadcastRoomState(room);
+      return { ok: true, data: null };
+    }
+    const activePlayers = this.roomStore.promoteWaitingPlayers(room);
+    this.startAdedonhaRound(
+      room,
+      room.adedonha.roundNumber + 1,
+      activePlayers.map((p) => p.playerId),
+      room.adedonha.usedLetters,
+    );
+    return { ok: true, data: null };
+  }
+
+  // ==========================================
+  // Auxiliares internos
+  // ==========================================
+
+  private async startGameForRoom(
+    room: InternalRoom,
+    resetScores: boolean,
+  ): Promise<AckResponse<{ room: RoomPublicState }>> {
+    const activePlayers = this.roomStore.promoteWaitingPlayers(room);
+    const minRequired = room.gameType === 'IMPOSTOR' ? 3 : 2;
+    if (activePlayers.length < minRequired) {
+      return this.fail(
+        'MIN_PLAYERS_NOT_MET',
+        `São necessários pelo menos ${minRequired} jogadores conectados para iniciar.`,
+      );
+    }
+
+    this.roomStore.clearGameTimers(room);
+    if (room.timers.missingImpostor) {
+      clearTimeout(room.timers.missingImpostor);
+      room.timers.missingImpostor = undefined;
+    }
+    if (resetScores) {
+      for (const p of room.players) {
+        p.score = 0;
+      }
+    }
+
+    room.status = 'IN_GAME';
+    room.updatedAt = Date.now();
+
+    if (room.gameType === 'IMPOSTOR') {
+      const catalog = await this.catalogService.getBootstrap();
+      room.adedonha = null;
+      room.impostorRoundCounter += 1;
+      room.impostor = ImpostorEngine.createRound(
+        room.impostorRoundCounter,
+        activePlayers,
+        room.impostorSettings,
+        catalog.impostorPairs,
+        room.usedImpostorPairIds,
+      );
+      this.emitImpostorPrivateRoles(room);
+      this.broadcastRoomState(room);
+    } else {
+      room.impostor = null;
+      this.startAdedonhaRound(
+        room,
+        1,
+        activePlayers.map((p) => p.playerId),
+        [],
+      );
+    }
+
+    return { ok: true, data: { room: this.roomStore.toPublicState(room) } };
+  }
+
+  private startAdedonhaRound(
+    room: InternalRoom,
+    roundNumber: number,
+    activePlayerIds: string[],
+    usedLetters: string[],
+  ): void {
+    this.roomStore.clearGameTimers(room);
+    const rouletteMs = Number(process.env.NARODA_ROULETTE_MS ?? 3500);
+    room.adedonha = AdedonhaEngine.createRound(
+      roundNumber,
+      activePlayerIds,
+      room.adedonhaSettings,
+      usedLetters,
+      Date.now(),
+      rouletteMs,
+    );
+    room.updatedAt = Date.now();
+    this.broadcastRoomState(room);
+
+    room.timers.roulette = setTimeout(() => {
+      if (!room.adedonha || room.adedonha.phase !== 'LETTER_ROULETTE') {
+        return;
+      }
+      AdedonhaEngine.enterTyping(room.adedonha);
+      room.updatedAt = Date.now();
+      this.broadcastRoomState(room);
+
+      if (room.adedonha.roundTimeLimitSeconds > 0) {
+        room.timers.typing = setTimeout(() => {
+          if (!room.adedonha || room.adedonha.phase !== 'TYPING') {
+            return;
+          }
+          const deadline = AdedonhaEngine.forceTimeoutStop(room.adedonha, 2500);
+          if (deadline) {
+            this.server.to(room.code).emit('adedonha:stopped', {
+              roomCode: room.code,
+              stoppedByPlayerId: null,
+              stoppedByNickname: null,
+              reason: 'TIMER_EXPIRED',
+              collectDeadlineMs: deadline,
+            });
+            room.timers.collect = setTimeout(() => {
+              if (room.adedonha?.phase === 'STOP_FREEZING') {
+                AdedonhaEngine.finalizeCollection(
+                  room.adedonha,
+                  room.players,
+                  this.roomStore.getConnectedActiveIds(room),
+                );
+                room.updatedAt = Date.now();
+                this.broadcastRoomState(room);
+              }
+            }, 2500);
+            room.timers.collect.unref();
+            this.broadcastRoomState(room);
+          }
+        }, room.adedonha.roundTimeLimitSeconds * 1000);
+        room.timers.typing.unref();
+      }
+    }, rouletteMs);
+    room.timers.roulette.unref();
+  }
+
+  private openImpostorVoting(room: InternalRoom): void {
+    if (!room.impostor) {
+      return;
+    }
+    this.roomStore.clearGameTimers(room);
+    ImpostorEngine.startVoting(room.impostor);
+    room.updatedAt = Date.now();
+    this.broadcastRoomState(room);
+
+    room.timers.voting = setTimeout(() => {
+      if (room.impostor?.phase === 'VOTING') {
+        this.finishImpostorVoting(room);
+      }
+    }, 45_000);
+    room.timers.voting.unref();
+  }
+
+  private finishImpostorVoting(room: InternalRoom): void {
+    if (!room.impostor) {
+      return;
+    }
+    this.roomStore.clearGameTimers(room);
+    const { finishedRound } = ImpostorEngine.resolveVoting(room.impostor, room.players);
+    if (finishedRound) {
+      room.status = 'FINISHED';
+    }
+    room.updatedAt = Date.now();
+    this.broadcastRoomState(room);
+  }
+
+  private emitImpostorPrivateRoles(room: InternalRoom): void {
+    if (!room.impostor) {
+      return;
+    }
+    for (const playerId of room.impostor.activePlayerIds) {
+      const socketId = this.socketByPlayerId.get(playerId);
+      if (!socketId) {
+        continue;
+      }
+      const role = ImpostorEngine.getPrivateRole(room.impostor, room.code, playerId);
+      if (role) {
+        this.server.to(socketId).emit('impostor:role_assigned', role);
+      }
+    }
+  }
+
+  private scheduleDisconnectGuards(room: InternalRoom, playerId: string): void {
+    if (room.hostPlayerId === playerId && !room.timers.hostMigration) {
+      room.timers.hostMigration = setTimeout(() => {
+        const host = room.players.find((p) => p.playerId === room.hostPlayerId);
+        if (host && host.connectionStatus === 'DISCONNECTED') {
+          const migrated = this.roomStore.migrateHostNow(room);
+          if (migrated) {
+            this.server.to(room.code).emit('room:host_migrated', migrated);
+            this.broadcastRoomState(room);
+          }
+        }
+      }, DISCONNECT_GRACE_MS);
+      room.timers.hostMigration.unref();
+    }
+
+    if (
+      room.status === 'IN_GAME' &&
+      room.impostor &&
+      room.impostor.phase !== 'RESOLUTION' &&
+      room.impostor.impostorIds.size === 1 &&
+      room.impostor.impostorIds.has(playerId) &&
+      !room.timers.missingImpostor
+    ) {
+      room.timers.missingImpostor = setTimeout(() => {
+        const missing = room.players.find((p) => p.playerId === playerId);
+        if (
+          missing &&
+          missing.connectionStatus === 'DISCONNECTED' &&
+          room.impostor &&
+          room.impostor.phase !== 'RESOLUTION'
+        ) {
+          this.roomStore.clearGameTimers(room);
+          ImpostorEngine.cancelForMissingImpostor(room.impostor, room.players);
+          room.status = 'FINISHED';
+          room.updatedAt = Date.now();
+          this.broadcastRoomState(room);
+        }
+      }, DISCONNECT_GRACE_MS);
+      room.timers.missingImpostor.unref();
+    }
+  }
+
+  private bindPlayerSocket(socketId: string, playerId: string, roomCode?: string): void {
+    this.socketByPlayerId.set(playerId, socketId);
+    const previous = this.playerSessionBySocketId.get(socketId);
+    this.playerSessionBySocketId.set(socketId, {
+      playerId,
+      roomCode: roomCode ?? previous?.roomCode,
+    });
+  }
+
+  private requireHostRoom(
+    client: Socket,
+    roomCode: string,
+  ): { ok: true; room: InternalRoom } | { ok: false; error: { code: NarodaErrorCode; message: string } } {
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!session) {
+      return this.fail('UNAUTHORIZED', 'Sessão não identificada.');
+    }
+    const room = this.roomStore.getRoom(roomCode);
+    if (!room) {
+      return this.fail('ROOM_NOT_FOUND', 'Sala não encontrada.');
+    }
+    if (room.hostPlayerId !== session.playerId) {
+      return this.fail('NOT_HOST', 'Apenas o anfitrião da sala pode fazer isso.');
+    }
+    return { ok: true, room };
+  }
+
+  private broadcastRoomState(room: InternalRoom): void {
+    this.server.to(room.code).emit('room:state_updated', this.roomStore.toPublicState(room));
+  }
+
+  private fail(code: NarodaErrorCode, message: string): { ok: false; error: { code: NarodaErrorCode; message: string } } {
+    return { ok: false, error: { code, message } };
+  }
+}

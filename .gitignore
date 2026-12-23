@@ -1,0 +1,30 @@
+# Dependências e builds
+node_modules/
+dist/
+dist-web-check/
+web-build/
+coverage/
+.turbo/
+
+# Expo / React Native
+.expo/
+apps/mobile/android/
+apps/mobile/ios/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+*.apk
+*.aab
+
+# Ambiente e segredos
+.env
+.env.local
+.env.*.local
+
+# Sistema e IDE
+.DS_Store
+Thumbs.db
+*.log

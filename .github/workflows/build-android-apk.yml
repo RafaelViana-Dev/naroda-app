@@ -1,0 +1,106 @@
+name: Gerar APK Android (NaRoda)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/mobile/**"
+      - "packages/shared/**"
+      - ".github/workflows/build-android-apk.yml"
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "URL pública da API (padrão: https://naroda-api.onrender.com)"
+        required: false
+        default: ""
+      create_release:
+        description: "Publicar automaticamente na aba Releases do GitHub"
+        type: boolean
+        required: false
+        default: true
+      release_tag:
+        description: "Tag da Release (ex.: v1.0.0)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Compilar NaRoda.apk (Release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Configurar Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar dependências do monorepo
+        run: pnpm install
+
+      - name: Compilar @naroda/shared
+        run: pnpm --filter @naroda/shared build
+
+      - name: Gerar projeto nativo Android (Expo Prebuild)
+        env:
+          CI: "1"
+          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://naroda-api.onrender.com' }}
+        run: pnpm --filter @naroda/mobile exec expo prebuild --platform android --clean --no-install
+
+      - name: Configurar memória do Gradle
+        run: |
+          echo "org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" >> apps/mobile/android/gradle.properties
+
+      - name: Compilar APK standalone (assembleRelease)
+        env:
+          EXPO_PUBLIC_API_URL: ${{ github.event.inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://naroda-api.onrender.com' }}
+        run: |
+          cd apps/mobile/android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Copiar APK final para NaRoda.apk
+        run: |
+          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk NaRoda.apk
+          ls -lh NaRoda.apk
+
+      - name: Upload do artefato NaRoda-Android-APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NaRoda-Android-APK
+          path: NaRoda.apk
+          if-no-files-found: error
+
+      - name: Publicar Release fixa (latest/download/NaRoda.apk)
+        if: github.event_name == 'push' || github.event.inputs.create_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag || 'v1.0.0' }}
+          name: "NaRoda App ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag || 'v1.0.0' }}"
+          make_latest: "true"
+          body: |
+            Instale no seu Android baixando **NaRoda.apk** (link fixo: `releases/latest/download/NaRoda.apk`).
+            Funciona **online e offline sem precisar do computador ligado**!
+          files: NaRoda.apk

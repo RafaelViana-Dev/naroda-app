@@ -1,0 +1,73 @@
+name: Publicar Web / PWA Offline (GitHub Pages)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/mobile/**"
+      - "packages/shared/**"
+      - "scripts/postprocess-pwa.mjs"
+      - ".github/workflows/deploy-web-pwa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy-pwa:
+    name: Exportar e Publicar PWA Offline
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Baixar código do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Instalar dependências do monorepo
+        run: pnpm install
+
+      - name: Compilar @naroda/shared
+        run: pnpm --filter @naroda/shared build
+
+      - name: Configurar baseUrl /naroda-app temporariamente no app.json
+        run: |
+          node -e "
+            const fs = require('fs');
+            const p = 'apps/mobile/app.json';
+            const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+            cfg.expo.experiments = { ...(cfg.expo.experiments || {}), baseUrl: '/naroda-app' };
+            fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
+          "
+
+      - name: Exportar PWA Offline (Expo Web + Service Worker)
+        env:
+          EXPO_PUBLIC_BASE_PATH: "/naroda-app"
+          EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://naroda-api.onrender.com' }}
+        run: pnpm --filter @naroda/mobile run export:web
+
+      - name: Enviar artefato para o GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/mobile/dist
+
+      - name: Publicar no GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

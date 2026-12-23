@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "NaRoda",
+    "slug": "naroda-app",
+    "version": "1.0.0",
+    "orientation": "default",
+    "scheme": "naroda",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0D0F17",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.naroda.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0D0F17"
+      }
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.naroda.app"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png",
+      "backgroundColor": "#0D0F17",
+      "themeColor": "#0D0F17",
+      "name": "NaRoda — Jogos na Roda",
+      "shortName": "NaRoda"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
