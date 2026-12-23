@@ -86,8 +86,15 @@ jobs:
       - name: Configurar local.properties e memória do Gradle
         run: |
           echo "sdk.dir=$ANDROID_HOME" > apps/mobile/android/local.properties
-          sed -i '/^org.gradle.jvmargs=/d' apps/mobile/android/gradle.properties
-          echo "org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" >> apps/mobile/android/gradle.properties
+          GRADLE_PROPS="apps/mobile/android/gradle.properties"
+          # O prebuild gera o arquivo SEM quebra de linha no final. Sem esta linha em branco,
+          # o echo abaixo cola o texto em "expo.inlineModules.watchedDirectories=[]" e quebra o build.
+          printf '\n' >> "$GRADLE_PROPS"
+          sed -i '/^org.gradle.jvmargs=/d' "$GRADLE_PROPS"
+          printf 'org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8\n' >> "$GRADLE_PROPS"
+          echo "--- gradle.properties (últimas linhas) ---"
+          tail -n 6 "$GRADLE_PROPS"
+          grep -q '^expo.inlineModules.watchedDirectories=\[\]$' "$GRADLE_PROPS" || { echo "ERRO: watchedDirectories corrompido"; exit 1; }
 
       - name: Compilar APK standalone (assembleRelease)
         env:
