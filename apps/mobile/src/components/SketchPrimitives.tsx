@@ -160,14 +160,15 @@ export function ColorfulOutlineTitle({
 interface SketchRibbonBannerProps {
   text: string;
   trailingEmoji?: string;
+  style?: StyleProp<ViewStyle>;
 }
 
 /**
  * Faixa de papel dobrada nas pontas abaixo do título principal.
  */
-export function SketchRibbonBanner({ text, trailingEmoji }: SketchRibbonBannerProps) {
+export function SketchRibbonBanner({ text, trailingEmoji, style }: SketchRibbonBannerProps) {
   return (
-    <View style={styles.ribbonWrap}>
+    <View style={[styles.ribbonWrap, style]}>
       <View style={styles.ribbonTailLeft} />
       <View style={styles.ribbonBody}>
         <Text style={styles.ribbonText}>
@@ -606,15 +607,17 @@ export function HoraDoRushCardArt() {
 
 interface PartyCrowdFooterProps {
   children?: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  contentStyle?: StyleProp<ViewStyle>;
 }
 
 /**
  * Rodapé ilustrado da turma comemorando ao redor da mesa com confetes e serpentinas.
  * Mantém a área central limpa para encaixar botões ou balões entre os dois grupos de amigos.
  */
-export function PartyCrowdFooter({ children }: PartyCrowdFooterProps) {
+export function PartyCrowdFooter({ children, style, contentStyle }: PartyCrowdFooterProps) {
   return (
-    <View style={styles.crowdContainer}>
+    <View style={[styles.crowdContainer, style]}>
       <View pointerEvents="none" style={styles.crowdArtLayer}>
         <Svg width="100%" height="148" viewBox="0 0 420 148" preserveAspectRatio="xMidYMax slice">
           {/* Serpentinas e confetes nas laterais */}
@@ -699,7 +702,7 @@ export function PartyCrowdFooter({ children }: PartyCrowdFooterProps) {
         </Svg>
       </View>
 
-      <View style={styles.crowdContent}>{children}</View>
+      <View style={[styles.crowdContent, contentStyle]}>{children}</View>
     </View>
   );
 }

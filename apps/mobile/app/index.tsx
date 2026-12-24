@@ -13,6 +13,7 @@ import {
   TextInput,
   TextStyle,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AvatarView } from '../src/components/AvatarView';
@@ -59,6 +60,9 @@ const CARD_TITLE_STROKE: TextStyle | undefined =
     : undefined;
 
 export default function HomeScreen() {
+  const { height: winHeight } = useWindowDimensions();
+  const titleFontSize = winHeight < 700 ? 40 : winHeight < 760 ? 44 : 48;
+
   const { playerId, nickname, avatar } = useProfileStore();
   const apiStatus = useCatalogStore((s) => s.apiStatus);
   const activeApiUrl = useCatalogStore((s) => s.activeApiUrl);
@@ -287,11 +291,8 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.paperSheet}>
-        <ScrollView
-          style={{ flex: 1, minHeight: 0 }}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-        >
+        {/* Topo estático: barra superior, logo NA RODA, faixa e abas de filtro */}
+        <View style={styles.staticTop}>
           {/* Barra superior compacta: logo + status à esquerda, Avatar customizado à direita */}
           <View style={styles.topBar}>
             <Pressable
@@ -322,8 +323,11 @@ export default function HomeScreen() {
 
           {/* Cabeçalho fiel à interface-naroda.jpeg */}
           <View style={styles.heroHeader}>
-            <ColorfulOutlineTitle lines={['NA RODA']} fontSize={50} rightBadge="stars" />
-            <SketchRibbonBanner text="JOGOS DE GALERA • PRESENCIAL!" />
+            <ColorfulOutlineTitle lines={['NA RODA']} fontSize={titleFontSize} rightBadge="stars" />
+            <SketchRibbonBanner
+              text="JOGOS DE GALERA • PRESENCIAL!"
+              style={{ marginBottom: 4 }}
+            />
           </View>
 
           {roomError ? (
@@ -369,59 +373,91 @@ export default function HomeScreen() {
             </Pressable>
           </View>
           <View style={styles.tabsDivider} />
+        </View>
 
-          {/* Grade 2x3 de cards ilustrados com fita crepe nos cantos */}
-          <View style={styles.cardsGrid}>
-            {cardRows.map((row, rIdx) => (
-              <View key={`row-${rIdx}`} style={styles.cardsRow}>
-                {row.map((card) => (
-                  <Pressable
-                    key={card.id}
-                    disabled={card.disabled}
-                    onPress={card.onPress}
-                    style={({ pressed }) => [
-                      styles.gameCard,
-                      pressed && { transform: [{ translateY: 2 }], opacity: 0.94 },
-                      card.disabled && { opacity: 0.7 },
-                    ]}
-                  >
-                    <View style={styles.gameCardArtFrame}>
-                      {card.customArt ? (
-                        card.customArt
-                      ) : card.art ? (
-                        <Image source={card.art} style={styles.gameCardImg} resizeMode="cover" />
-                      ) : null}
+        {/* Scroll exclusivo no catálogo de jogos */}
+        <View style={styles.catalogWrap}>
+          <ScrollView
+            style={styles.catalogScroll}
+            contentContainerStyle={styles.catalogScrollContent}
+            showsVerticalScrollIndicator={false}
+            overScrollMode="never"
+            bounces={false}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Grade 2x3 de cards ilustrados com fita crepe nos cantos */}
+            <View style={styles.cardsGrid}>
+              {cardRows.map((row, rIdx) => (
+                <View key={`row-${rIdx}`} style={styles.cardsRow}>
+                  {row.map((card) => (
+                    <Pressable
+                      key={card.id}
+                      disabled={card.disabled}
+                      onPress={card.onPress}
+                      style={({ pressed }) => [
+                        styles.gameCard,
+                        pressed && { transform: [{ translateY: 2 }], opacity: 0.94 },
+                        card.disabled && { opacity: 0.7 },
+                      ]}
+                    >
+                      <View style={styles.gameCardArtFrame}>
+                        {card.customArt ? (
+                          card.customArt
+                        ) : card.art ? (
+                          <Image source={card.art} style={styles.gameCardImg} resizeMode="cover" />
+                        ) : null}
 
-                      {/* Camada sutil no topo para leitura perfeita do título */}
-                      <View pointerEvents="none" style={styles.cardTopScrim} />
+                        {/* Camada sutil no topo para leitura perfeita do título */}
+                        <View pointerEvents="none" style={styles.cardTopScrim} />
 
-                      <Text style={[styles.gameCardTitle, CARD_TITLE_STROKE]}>
-                        {card.title}
-                      </Text>
+                        <Text style={[styles.gameCardTitle, CARD_TITLE_STROKE]}>
+                          {card.title}
+                        </Text>
 
-                      {card.badge ? (
-                        <View
-                          style={[
-                            styles.cardBadge,
-                            card.badge === 'Em breve' && styles.cardBadgeSoon,
-                          ]}
-                        >
-                          <Text style={styles.cardBadgeText}>{card.badge}</Text>
-                        </View>
-                      ) : null}
-                    </View>
+                        {card.badge ? (
+                          <View
+                            style={[
+                              styles.cardBadge,
+                              card.badge === 'Em breve' && styles.cardBadgeSoon,
+                            ]}
+                          >
+                            <Text style={styles.cardBadgeText}>{card.badge}</Text>
+                          </View>
+                        ) : null}
+                      </View>
 
-                    <MaskingTape position={card.tapeA} width={34} height={11} />
-                    <MaskingTape position={card.tapeB} width={34} height={11} />
-                  </Pressable>
-                ))}
-                {row.length === 1 ? <View style={{ flex: 1 }} /> : null}
+                      <MaskingTape position={card.tapeA} width={34} height={11} />
+                      <MaskingTape position={card.tapeB} width={34} height={11} />
+                    </Pressable>
+                  ))}
+                  {row.length === 1 ? <View style={{ flex: 1 }} /> : null}
+                </View>
+              ))}
+            </View>
+
+            {Platform.OS === 'web' ? (
+              <View style={styles.installBox}>
+                <NarodaButton
+                  label="Baixar para Android (.apk)"
+                  icon="download"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    void Linking.openURL(APK_DIRECT_DOWNLOAD_URL);
+                  }}
+                />
+                <Text style={styles.installHint}>
+                  No iPhone: Compartilhar → Adicionar à Tela de Início.
+                </Text>
               </View>
-            ))}
-          </View>
+            ) : null}
+          </ScrollView>
+        </View>
 
-          {/* Rodapé com botões entre a galera comemorando */}
-          <PartyCrowdFooter>
+        {/* Base estática: turma comemorando + botões principais */}
+        <View style={styles.staticBottom}>
+          <PartyCrowdFooter style={styles.footerDock} contentStyle={styles.footerDockContent}>
             <NarodaButton
               label="BORA JOGAR!"
               rightEmoji="🚀"
@@ -439,24 +475,7 @@ export default function HomeScreen() {
               style={{ marginTop: SPACING.sm, minWidth: 210 }}
             />
           </PartyCrowdFooter>
-
-          {Platform.OS === 'web' ? (
-            <View style={styles.installBox}>
-              <NarodaButton
-                label="Baixar para Android (.apk)"
-                icon="download"
-                variant="secondary"
-                size="sm"
-                onPress={() => {
-                  void Linking.openURL(APK_DIRECT_DOWNLOAD_URL);
-                }}
-              />
-              <Text style={styles.installHint}>
-                No iPhone: Compartilhar → Adicionar à Tela de Início.
-              </Text>
-            </View>
-          ) : null}
-        </ScrollView>
+        </View>
       </View>
 
       {/* Modal: Servidor Multiplayer */}
@@ -637,10 +656,41 @@ const styles = StyleSheet.create({
     maxWidth: 580,
     alignSelf: 'center',
     backgroundColor: COLORS.bgPrimary,
+    overflow: 'hidden',
   },
-  scrollContent: {
+  staticTop: {
+    flexShrink: 0,
     paddingTop: SPACING.sm,
+    backgroundColor: COLORS.bgPrimary,
+    zIndex: 5,
+  },
+  catalogWrap: {
+    flex: 1,
+    minHeight: 0,
+    overflow: 'hidden',
+  },
+  catalogScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  catalogScrollContent: {
+    paddingTop: SPACING.md,
     paddingBottom: SPACING.lg,
+  },
+  staticBottom: {
+    flexShrink: 0,
+    backgroundColor: COLORS.bgPrimary,
+    borderTopWidth: 1.5,
+    borderTopColor: 'rgba(36, 32, 29, 0.14)',
+    zIndex: 5,
+  },
+  footerDock: {
+    marginTop: 0,
+    minHeight: 142,
+    paddingTop: 6,
+  },
+  footerDockContent: {
+    paddingBottom: 28,
   },
   topBar: {
     flexDirection: 'row',
@@ -770,7 +820,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.ink,
     marginHorizontal: SPACING.md,
     marginTop: -2,
-    marginBottom: SPACING.md,
+    marginBottom: 0,
     borderRadius: 2,
   },
   cardsGrid: {

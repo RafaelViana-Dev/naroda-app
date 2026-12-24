@@ -96,6 +96,7 @@ jobs:
           tail -n 10 "$GRADLE_PROPS"
           grep -q '^expo.inlineModules.watchedDirectories=\[\]$' "$GRADLE_PROPS" || { echo "ERRO: watchedDirectories corrompido"; exit 1; }
           grep -q '^reactNativeArchitectures=arm64-v8a,armeabi-v7a$' "$GRADLE_PROPS" || { echo "ERRO: reactNativeArchitectures não aplicado"; exit 1; }
+          grep -q 'expo.modules.gl' apps/mobile/android/app/proguard-rules.pro || { echo "ERRO: regras ProGuard do expo-gl não aplicadas"; exit 1; }
 
       - name: Compilar APK standalone (assembleRelease)
         env:

@@ -19,6 +19,7 @@ export interface RushArenaCanvasProps {
   onProjectedLabels?: (labels: ProjectedPlayerLabel[]) => void;
   onCombatPopups?: (popups: CombatPopupProjection[]) => void;
   onCombatEvent?: (kind: RushEventKind, isLocalActor: boolean, isLocalTarget: boolean) => void;
+  onFatalError?: (message: string) => void;
 }
 
 export const RushArenaCanvas = memo(function RushArenaCanvas({

@@ -86,10 +86,49 @@ function formatTimer(ms: number): string {
   return `${min}:${sec.toString().padStart(2, '0')}`;
 }
 
+interface CanvasBoundaryProps {
+  children: React.ReactNode;
+  onError: (message: string) => void;
+}
+
+interface CanvasBoundaryState {
+  hasError: boolean;
+}
+
+class RushCanvasErrorBoundary extends React.Component<
+  CanvasBoundaryProps,
+  CanvasBoundaryState
+> {
+  state: CanvasBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): CanvasBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error): void {
+    this.props.onError(
+      error?.message || 'Erro inesperado ao renderizar a arena 3D.',
+    );
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return null;
+    }
+    return this.props.children;
+  }
+}
+
 export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScreenProps) {
   const { width: winW, height: winH } = useWindowDimensions();
   const sendRushInput = useRoomStore((s) => s.sendRushInput);
   const sendRushAction = useRoomStore((s) => s.sendRushAction);
+
+  const [glReady, setGlReady] = useState(() => Platform.OS === 'web' || winW >= winH);
+  const [glError, setGlError] = useState<string | null>(null);
+  const handleFatalCanvasError = useCallback((message: string) => {
+    setGlError(message);
+  }, []);
 
   // Força horizontal: em navegadores retrato (iPhone Safari), rotaciona o container em 90°
   const forceCssRotate = Platform.OS === 'web' && winH > winW;
@@ -172,6 +211,16 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
       }
     };
   }, []);
+
+  // Aguarda rotação para paisagem estabilizar no Android antes de montar o GLView
+  useEffect(() => {
+    if (Platform.OS === 'web' || glReady) return;
+    const delayMs = winW >= winH ? 90 : 550;
+    const timer = setTimeout(() => {
+      setGlReady(true);
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [glReady, winW, winH]);
 
   // Inscreve nos snapshots do servidor (~30 Hz) e atualiza HUD suavemente
   useEffect(() => {
@@ -557,29 +606,34 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
     };
   }, [handleTouchBegin, handleTouchFinish, handleTouchUpdate]);
 
+  const dispatchNativeTouches = useCallback(
+    (e: GestureResponderEvent, handler: (id: number, x: number, y: number) => void) => {
+      const touches = e.nativeEvent?.changedTouches ?? [];
+      for (const t of touches) {
+        const id = Number(t.identifier);
+        if (Number.isFinite(id)) {
+          handler(id, t.pageX, t.pageY);
+        }
+      }
+    },
+    [],
+  );
+
   // Native Touch Events (Android / iOS multi-touch simultâneo sem roubo de responder)
   const nativeTouchProps =
     Platform.OS !== 'web'
       ? {
           onTouchStart: (e: GestureResponderEvent) => {
-            for (const t of e.nativeEvent.changedTouches) {
-              handleTouchBegin(Number(t.identifier), t.pageX, t.pageY);
-            }
+            dispatchNativeTouches(e, handleTouchBegin);
           },
           onTouchMove: (e: GestureResponderEvent) => {
-            for (const t of e.nativeEvent.changedTouches) {
-              handleTouchUpdate(Number(t.identifier), t.pageX, t.pageY);
-            }
+            dispatchNativeTouches(e, handleTouchUpdate);
           },
           onTouchEnd: (e: GestureResponderEvent) => {
-            for (const t of e.nativeEvent.changedTouches) {
-              handleTouchFinish(Number(t.identifier));
-            }
+            dispatchNativeTouches(e, (id) => handleTouchFinish(id));
           },
           onTouchCancel: (e: GestureResponderEvent) => {
-            for (const t of e.nativeEvent.changedTouches) {
-              handleTouchFinish(Number(t.identifier));
-            }
+            dispatchNativeTouches(e, (id) => handleTouchFinish(id));
           },
         }
       : {};
@@ -657,17 +711,50 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
     <View style={forceCssRotate ? styles.outerRotateWrap : styles.outerPlainWrap}>
       <View style={[rootStyle, webNoSelect]}>
         {/* Canvas 3D Full-Screen Memoizado */}
-        <RushArenaCanvas
-          mapId={snapHud?.mapId ?? initialMapId}
-          width={arenaW}
-          height={arenaH}
-          localPlayerId={localPlayerId}
-          getSnapshot={getSnapshotStable}
-          getLocalControl={getLocalControlStable}
-          onProjectedLabels={setLabels}
-          onCombatPopups={setPopups}
-          onCombatEvent={handleCombatEvent}
-        />
+        {glReady && !glError ? (
+          <RushCanvasErrorBoundary onError={handleFatalCanvasError}>
+            <RushArenaCanvas
+              mapId={snapHud?.mapId ?? initialMapId}
+              width={arenaW}
+              height={arenaH}
+              localPlayerId={localPlayerId}
+              getSnapshot={getSnapshotStable}
+              getLocalControl={getLocalControlStable}
+              onProjectedLabels={setLabels}
+              onCombatPopups={setPopups}
+              onCombatEvent={handleCombatEvent}
+              onFatalError={handleFatalCanvasError}
+            />
+          </RushCanvasErrorBoundary>
+        ) : null}
+
+        {!glReady && !glError ? (
+          <View style={styles.glFallbackOverlay} pointerEvents="none">
+            <View style={styles.glFallbackCard}>
+              <Text style={styles.glFallbackTitle}>Preparando arena 3D...</Text>
+              <Text style={styles.glFallbackText}>
+                Ajustando tela horizontal para a partida.
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        {glError ? (
+          <View style={[styles.glFallbackOverlay, { zIndex: 40 }]}>
+            <View style={styles.glFallbackCard}>
+              <Text style={styles.glFallbackTitle}>Erro no gráfico 3D</Text>
+              <Text style={styles.glFallbackText}>
+                Não foi possível iniciar o Hora do Rush neste aparelho ({glError}).
+              </Text>
+              <Pressable
+                onPress={onLeave}
+                style={({ pressed }) => [styles.glLeaveBtn, pressed && { opacity: 0.85 }]}
+              >
+                <Text style={styles.glLeaveBtnText}>Voltar para a sala</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         {/* Barras flutuantes estilo Brawl Stars + Munição em cartuchos SVG */}
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -856,7 +943,7 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
         ) : null}
 
         {/* Camada Única de Multi-Touch Simultâneo (Analógico Esquerdo + 4 Botões Direitos) */}
-        {!me || me.alive ? (
+        {(!me || me.alive) && glReady && !glError ? (
           <View
             ref={touchOverlayRef}
             style={[StyleSheet.absoluteFill, { zIndex: 16 }]}
@@ -1448,5 +1535,59 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontWeight: '800',
     marginTop: -1,
+  },
+  glFallbackOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: '#252B36',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    zIndex: 12,
+  },
+  glFallbackCard: {
+    maxWidth: 360,
+    backgroundColor: COLORS.bgPrimary,
+    borderRadius: RADII.lg,
+    borderWidth: 2.5,
+    borderColor: COLORS.ink,
+    paddingHorizontal: 24,
+    paddingVertical: 18,
+    alignItems: 'center',
+    ...sketchShadow(4),
+  },
+  glFallbackTitle: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.ink,
+    fontSize: 20,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  glFallbackText: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginTop: 6,
+  },
+  glLeaveBtn: {
+    marginTop: 14,
+    backgroundColor: COLORS.coral,
+    borderRadius: RADII.pill,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    ...sketchShadow(2),
+  },
+  glLeaveBtnText: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.brandInk,
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

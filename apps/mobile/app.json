@@ -31,7 +31,8 @@
       "shortName": "NaRoda"
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      "./plugins/withAndroidProguardFix"
     ],
     "experiments": {
       "typedRoutes": false
