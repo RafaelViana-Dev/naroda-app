@@ -13,6 +13,7 @@ export const RUSH_ARENA_HALF_W = RUSH_ARENA_WIDTH / 2; // 18
 export const RUSH_ARENA_HALF_D = RUSH_ARENA_DEPTH / 2; // 18
 
 export const RUSH_PLAYER_RADIUS = 0.62;
+export const RUSH_MUZZLE_OFFSET = RUSH_PLAYER_RADIUS + 0.16;
 export const RUSH_BULLET_RADIUS = 0.16;
 export const RUSH_MEDKIT_PICKUP_RADIUS = 1.15;
 
@@ -27,14 +28,14 @@ export const RUSH_RUN_SPEED = 6.2; // u/s (corrida constante, nunca anda devagar
 export const RUSH_ANALOG_DEADZONE = 0.14;
 
 export const RUSH_DASH_COST = 50;
-export const RUSH_DASH_SPEED = 18.5; // u/s
-export const RUSH_DASH_DURATION_MS = 220;
+export const RUSH_DASH_SPEED = 19.5; // u/s
+export const RUSH_DASH_DURATION_MS = 200;
 export const RUSH_DASH_COOLDOWN_MS = 350;
 export const RUSH_STAMINA_REGEN_PER_SEC = 18; // ~2.78s por dash, ~11.1s 0→200
 
 export const RUSH_MAG_SIZE = 5;
 export const RUSH_BULLET_DAMAGE = 40; // 5 tiros = 200 HP
-export const RUSH_BULLET_SPEED = 24.5; // u/s
+export const RUSH_BULLET_SPEED = 44.0; // u/s
 export const RUSH_LASER_RANGE = 13.5;
 export const RUSH_FIRE_COOLDOWN_MS = 240;
 export const RUSH_RELOAD_DURATION_MS = 1350;

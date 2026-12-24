@@ -262,9 +262,11 @@ export class AdedonhaEngine {
         }
       }
 
-      const groups = Array.from(groupsMap.values());
-      // Válidas primeiro, depois inválidas
-      groups.sort((a, b) => Number(b.isValidFormat) - Number(a.isValidFormat));
+      const allGroups = Array.from(groupsMap.values());
+      // Embaralha respostas válidas e inválidas para preservar anonimato na conferência
+      const validGroups = fisherYatesShuffle(allGroups.filter((g) => g.isValidFormat));
+      const invalidGroups = fisherYatesShuffle(allGroups.filter((g) => !g.isValidFormat));
+      const groups = [...validGroups, ...invalidGroups];
 
       const review: AdedonhaCategoryReview = {
         categoryId: cat.id,

@@ -2,6 +2,7 @@ import {
   RUSH_ANALOG_DEADZONE,
   RUSH_DASH_SPEED,
   RUSH_LASER_RANGE,
+  RUSH_MUZZLE_OFFSET,
   RUSH_PLAYER_RADIUS,
   RUSH_RUN_SPEED,
   RushEventKind,
@@ -50,7 +51,10 @@ export interface LocalControlState {
   aimAngle: number;
   isAiming: boolean;
   hasAimOverride: boolean;
+  aimLockUntil: number;
+  lastStopAt: number;
   localDashUntil: number;
+  localDashCooldownUntil: number;
   localDashDirX: number;
   localDashDirZ: number;
   localShotSeq: number;
@@ -122,7 +126,6 @@ interface WorldPopup {
 const PARTICLE_POOL_SIZE = 96;
 const SHOCKWAVE_POOL_SIZE = 18;
 const CASING_POOL_SIZE = 24;
-const AFTERIMAGE_POOL_SIZE = 14;
 
 export class RushSceneController {
   public readonly scene: THREE.Scene;
@@ -136,9 +139,9 @@ export class RushSceneController {
   private processedEventIds = new Set<number>();
 
   // Geometrias e materiais compartilhados dos projéteis estilizados
-  private bulletCoreGeo = new THREE.CapsuleGeometry(0.11, 0.36, 4, 8);
+  private bulletCoreGeo = new THREE.CapsuleGeometry(0.11, 0.52, 4, 8);
   private bulletGlowGeo = new THREE.SphereGeometry(0.24, 8, 8);
-  private bulletTailGeo = new THREE.ConeGeometry(0.14, 0.85, 6);
+  private bulletTailGeo = new THREE.ConeGeometry(0.13, 1.15, 6);
   private bulletCoreLocalMat = new THREE.MeshBasicMaterial({ color: '#FFFDF7' });
   private bulletGlowLocalMat = new THREE.MeshBasicMaterial({
     color: '#38BDF8',
@@ -174,7 +177,6 @@ export class RushSceneController {
   private particlePool: PooledParticle[] = [];
   private shockwavePool: PooledShockwave[] = [];
   private casingPool: PooledCasing[] = [];
-  private afterimagePool: PooledAfterimage[] = [];
   private worldPopups: WorldPopup[] = [];
   private nextPopupId = 1;
 
@@ -186,7 +188,6 @@ export class RushSceneController {
     metalness: 0.85,
     roughness: 0.25,
   });
-  private afterimageGeo = new THREE.CapsuleGeometry(0.32, 0.65, 4, 8);
 
   private projVec = new THREE.Vector3();
 
@@ -195,7 +196,7 @@ export class RushSceneController {
   private localPredZ = 0;
   private localPredInit = false;
   private lastHandledShotSeq = 0;
-  private afterimageTimer = 0;
+  private lastSnapshotTick = -1;
 
   private camTargetX = 0;
   private camTargetZ = 0;
@@ -213,7 +214,7 @@ export class RushSceneController {
 
     this.bulletCoreGeo.rotateX(Math.PI / 2);
     this.bulletTailGeo.rotateX(-Math.PI / 2);
-    this.bulletTailGeo.translate(0, 0, -0.46);
+    this.bulletTailGeo.translate(0, 0, -0.62);
     this.shockwaveGeo.rotateX(-Math.PI / 2);
 
     this.scene = new THREE.Scene();
@@ -299,26 +300,6 @@ export class RushSceneController {
         life: 0,
       });
     }
-
-    for (let i = 0; i < AFTERIMAGE_POOL_SIZE; i += 1) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: '#7DD3FC',
-        transparent: true,
-        opacity: 0.38,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(this.afterimageGeo, mat);
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this.afterimagePool.push({
-        mesh,
-        mat,
-        active: false,
-        life: 0,
-        maxLife: 0.22,
-      });
-    }
   }
 
   public setViewport(width: number, height: number): void {
@@ -373,6 +354,8 @@ export class RushSceneController {
     this.mapHandle.zoneRing.scale.set(zr, zr, 1);
 
     const nowMs = Date.now();
+    const isNewTick = snapshot.tick !== this.lastSnapshotTick;
+    this.lastSnapshotTick = snapshot.tick;
     const alivePlayers = snapshot.players.filter((p) => p.alive);
     const activeIds = new Set<string>();
     let localDashActive = false;
@@ -392,6 +375,7 @@ export class RushSceneController {
       let targetVx = p.vx;
       let targetVz = p.vz;
       let isDashing = p.dashing;
+      let dashAngle: number | undefined;
 
       if (isLocal && p.alive && snapshot.phase === 'PLAYING') {
         // Predição local instantânea para sensação 60 FPS sem latência
@@ -404,6 +388,8 @@ export class RushSceneController {
         const predDash = p.dashing || nowMs < localControl.localDashUntil;
         isDashing = predDash;
         localDashActive = predDash;
+        const mag = Math.hypot(localControl.moveX, localControl.moveZ);
+        const isLocallyMoving = !p.healing && (predDash || mag >= RUSH_ANALOG_DEADZONE);
 
         if (!p.healing) {
           if (predDash) {
@@ -411,15 +397,15 @@ export class RushSceneController {
             const dz = p.dashing ? p.vz : localControl.localDashDirZ * RUSH_DASH_SPEED;
             targetVx = dx;
             targetVz = dz;
-          } else {
-            const mag = Math.hypot(localControl.moveX, localControl.moveZ);
-            if (mag >= RUSH_ANALOG_DEADZONE) {
-              targetVx = (localControl.moveX / mag) * RUSH_RUN_SPEED;
-              targetVz = (localControl.moveZ / mag) * RUSH_RUN_SPEED;
-            } else {
-              targetVx = 0;
-              targetVz = 0;
+            if (Math.hypot(dx, dz) > 0.1) {
+              dashAngle = Math.atan2(dz, dx);
             }
+          } else if (mag >= RUSH_ANALOG_DEADZONE) {
+            targetVx = (localControl.moveX / mag) * RUSH_RUN_SPEED;
+            targetVz = (localControl.moveZ / mag) * RUSH_RUN_SPEED;
+          } else {
+            targetVx = 0;
+            targetVz = 0;
           }
 
           if (targetVx !== 0 || targetVz !== 0) {
@@ -437,50 +423,73 @@ export class RushSceneController {
           targetVz = 0;
         }
 
-        // Reconcilia suavemente com a posição autoritativa do servidor
+        // Reconcilia sem derrapar: livre correndo, congela ao soltar o analógico
         const errDist = Math.hypot(p.x - this.localPredX, p.z - this.localPredZ);
-        if (errDist > 3.2) {
+        if (errDist > 3.5) {
           this.localPredX = p.x;
           this.localPredZ = p.z;
+        } else if (isLocallyMoving) {
+          if (errDist > 0.65) {
+            const recon = 1 - Math.exp(-5.0 * dt);
+            this.localPredX += (p.x - this.localPredX) * recon;
+            this.localPredZ += (p.z - this.localPredZ) * recon;
+          }
         } else {
-          const recon = 1 - Math.exp(-9.5 * dt);
-          this.localPredX += (p.x - this.localPredX) * recon;
-          this.localPredZ += (p.z - this.localPredZ) * recon;
+          const serverMoving = Math.hypot(p.vx, p.vz) > 0.25;
+          const justStopped = nowMs - localControl.lastStopAt < 260;
+          if (!serverMoving || !justStopped) {
+            if (errDist <= 0.06) {
+              this.localPredX = p.x;
+              this.localPredZ = p.z;
+            } else {
+              const settle = 1 - Math.exp(-16 * dt);
+              this.localPredX += (p.x - this.localPredX) * settle;
+              this.localPredZ += (p.z - this.localPredZ) * settle;
+            }
+          }
         }
 
         targetX = this.localPredX;
         targetZ = this.localPredZ;
 
-        // Feedback imediato do tiro local (antes mesmo do retorno do servidor!)
+        // Feedback imediato do tiro local na ponta exata do cano
         if (localControl.localShotSeq !== this.lastHandledShotSeq) {
           this.lastHandledShotSeq = localControl.localShotSeq;
           triggerShotFeedback(rig);
           this.spawnShellCasing(targetX, targetZ, localControl.localShotAngle);
+          this.spawnBurst(
+            targetX + Math.cos(localControl.localShotAngle) * RUSH_MUZZLE_OFFSET,
+            1.0,
+            targetZ + Math.sin(localControl.localShotAngle) * RUSH_MUZZLE_OFFSET,
+            '#FFE066',
+            5,
+            4.2,
+            0.16,
+            2.0,
+          );
           this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
         }
       } else if (!isLocal && p.alive) {
-        // Pequeno lead preditivo nos oponentes para compensar jitter de rede
-        targetX = p.x + p.vx * 0.02;
-        targetZ = p.z + p.vz * 0.02;
-      }
-
-      // Afterimage fantasma durante dash
-      if (isDashing && p.alive) {
-        this.afterimageTimer += dt;
-        if (this.afterimageTimer >= 0.045) {
-          this.afterimageTimer = 0;
-          this.spawnAfterimage(rig.currentX, rig.currentZ, rig.currentAimAngle);
+        if (p.dashing && Math.hypot(p.vx, p.vz) > 0.1) {
+          dashAngle = Math.atan2(p.vz, p.vx);
+        }
+        if (Math.hypot(p.vx, p.vz) > 0.3) {
+          targetX = p.x + p.vx * 0.015;
+          targetZ = p.z + p.vz * 0.015;
         }
       }
 
+      const aimLocked = isLocal && nowMs < localControl.aimLockUntil;
       const effectiveAngle =
-        isLocal && localControl.hasAimOverride
+        isLocal && (localControl.hasAimOverride || aimLocked)
           ? localControl.aimAngle
           : isLocal && !p.isAiming && Math.hypot(targetVx, targetVz) > 0.4
             ? Math.atan2(targetVz, targetVx)
             : p.aimAngle;
       const effectiveAiming =
-        isLocal && localControl.hasAimOverride ? localControl.isAiming : p.isAiming;
+        isLocal && (localControl.hasAimOverride || aimLocked)
+          ? localControl.isAiming || aimLocked
+          : p.isAiming;
 
       const otherEnemies = alivePlayers
         .filter((o) => o.playerId !== p.playerId)
@@ -500,6 +509,7 @@ export class RushSceneController {
         vx: targetVx,
         vz: targetVz,
         aimAngle: effectiveAngle,
+        dashAngle,
         laserDistance: laserHit.distance,
         laserHitsEnemy: laserHit.hitPlayerId !== null,
         isAiming: effectiveAiming,
@@ -517,6 +527,9 @@ export class RushSceneController {
 
       if (animRes.footstep) {
         this.spawnBurst(animRes.footX, 0.08, animRes.footZ, '#D6CBB8', 2, 1.3, 0.22, 2.5);
+      }
+      if (animRes.dashDust) {
+        this.spawnBurst(animRes.dashDustX, 0.14, animRes.dashDustZ, '#BAE6FD', 3, 2.4, 0.22, 3.5);
       }
     }
 
@@ -547,7 +560,7 @@ export class RushSceneController {
       }
     }
 
-    // Projéteis estilizados (núcleo + aura aditiva + cauda tracer)
+    // Projéteis estilizados com extrapolação 1.0x em 60 FPS e reconciliação só em tick novo
     const activeBulletIds = new Set<number>();
     for (const b of snapshot.bullets) {
       activeBulletIds.add(b.id);
@@ -574,13 +587,24 @@ export class RushSceneController {
         bv = { group: g, x: b.x, z: b.z, vx: b.vx, vz: b.vz, angle: b.angle };
         this.bulletVisuals.set(b.id, bv);
       } else {
-        bv.x += (b.x - bv.x) * 0.65;
-        bv.z += (b.z - bv.z) * 0.65;
-        bv.vx = b.vx;
-        bv.vz = b.vz;
+        bv.x += bv.vx * dt;
+        bv.z += bv.vz * dt;
+        if (isNewTick) {
+          bv.vx = b.vx;
+          bv.vz = b.vz;
+          bv.angle = b.angle;
+          bv.group.rotation.y = Math.PI / 2 - b.angle;
+          const dx = b.x - bv.x;
+          const dz = b.z - bv.z;
+          if (Math.hypot(dx, dz) > 2.2) {
+            bv.x = b.x;
+            bv.z = b.z;
+          } else {
+            bv.x += dx * 0.45;
+            bv.z += dz * 0.45;
+          }
+        }
       }
-      bv.x += bv.vx * dt * 0.4;
-      bv.z += bv.vz * dt * 0.4;
       bv.group.position.set(bv.x, 1.0, bv.z);
     }
     for (const [id, bv] of this.bulletVisuals.entries()) {
@@ -846,22 +870,6 @@ export class RushSceneController {
     }
   }
 
-  private spawnAfterimage(x: number, z: number, angle: number): void {
-    for (let i = 0; i < this.afterimagePool.length; i += 1) {
-      const af = this.afterimagePool[i];
-      if (af.active) continue;
-      af.active = true;
-      af.life = 0.2;
-      af.maxLife = 0.2;
-      af.mat.opacity = 0.42;
-      af.mesh.position.set(x, 0.82, z);
-      af.mesh.rotation.y = Math.PI / 2 - angle;
-      af.mesh.scale.set(0.95, 1, 1.1);
-      af.mesh.visible = true;
-      return;
-    }
-  }
-
   private updatePools(dt: number): void {
     for (let i = 0; i < this.particlePool.length; i += 1) {
       const p = this.particlePool[i];
@@ -917,20 +925,6 @@ export class RushSceneController {
       c.mesh.rotation.x += c.spinX * dt;
       c.mesh.rotation.z += c.spinZ * dt;
     }
-
-    for (let i = 0; i < this.afterimagePool.length; i += 1) {
-      const af = this.afterimagePool[i];
-      if (!af.active) continue;
-      af.life -= dt;
-      if (af.life <= 0) {
-        af.active = false;
-        af.mesh.visible = false;
-        continue;
-      }
-      const ratio = af.life / af.maxLife;
-      af.mat.opacity = ratio * 0.4;
-      af.mesh.scale.setScalar(0.8 + ratio * 0.25);
-    }
   }
 
   private clearDynamicEntities(): void {
@@ -955,10 +949,6 @@ export class RushSceneController {
       sw.mat.dispose();
     }
     for (const c of this.casingPool) this.scene.remove(c.mesh);
-    for (const af of this.afterimagePool) {
-      this.scene.remove(af.mesh);
-      af.mat.dispose();
-    }
 
     this.bulletCoreGeo.dispose();
     this.bulletGlowGeo.dispose();
@@ -973,6 +963,5 @@ export class RushSceneController {
     this.shockwaveGeo.dispose();
     this.casingGeo.dispose();
     this.casingMat.dispose();
-    this.afterimageGeo.dispose();
   }
 }

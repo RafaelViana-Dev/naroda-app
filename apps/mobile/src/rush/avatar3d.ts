@@ -5,6 +5,7 @@ import {
   CustomAvatarConfig,
   DEFAULT_AVATAR_CONFIG,
   MarvelConjuntoId,
+  RUSH_MUZZLE_OFFSET,
   parseAvatar,
 } from '@naroda/shared';
 import * as THREE from 'three';
@@ -33,7 +34,7 @@ export interface Avatar3DRig {
   laserDot: THREE.Mesh;
   laserReticle: THREE.Mesh;
   dashRing: THREE.Mesh;
-  dashCones: THREE.Group;
+  dashRingMat: THREE.MeshBasicMaterial;
   healGroup: THREE.Group;
   healRing: THREE.Mesh;
   baseRing: THREE.Mesh;
@@ -41,6 +42,8 @@ export interface Avatar3DRig {
   animPhase: number;
   prevCycleHalf: number;
   runBlend: number;
+  dashBlend: number;
+  dashDustTimer: number;
   currentX: number;
   currentZ: number;
   currentAimAngle: number;
@@ -596,24 +599,16 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
   baseRing.position.y = 0.036;
   root.add(baseRing);
 
-  // Anel + cones de vento do Dash
+  // Anel suave no chão para Dash
+  const dashRingMat = basicMat('#65AED8', 0.72, true, true);
   const dashRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.38, 0.92, 22),
-    basicMat('#65AED8', 0.85, true, true),
+    new THREE.RingGeometry(0.45, 0.88, 22),
+    dashRingMat,
   );
   dashRing.rotation.x = -Math.PI / 2;
   dashRing.position.y = 0.06;
   dashRing.visible = false;
   root.add(dashRing);
-
-  const dashCones = new THREE.Group();
-  dashCones.visible = false;
-  const coneMat = basicMat('#7DD3FC', 0.65, true, true);
-  for (let i = -1; i <= 1; i += 1) {
-    const dc = cone(0.16, 0.85, coneMat, i * 0.28, 0.72 + Math.abs(i) * 0.14, -0.58, 7);
-    dc.rotation.x = -Math.PI / 2;
-    dashCones.add(dc);
-  }
 
   // ======================================================
   // PERNAS ARTICULADAS (2 segmentos com joelhos!) — giram na direção da corrida
@@ -646,7 +641,7 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
   const leftKnee = leftLegBuilt.knee;
   const rightHip = rightLegBuilt.hip;
   const rightKnee = rightLegBuilt.knee;
-  legsPivot.add(leftHip, rightHip, dashCones);
+  legsPivot.add(leftHip, rightHip);
 
   // ======================================================
   // PARTE SUPERIOR (Tronco + Cabeça + Braços + Arma) — gira para aimAngle
@@ -681,16 +676,19 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
   leftShoulder.add(leftElbow);
   torsoGroup.add(leftShoulder);
 
-  // Braço direito + Pistola Tática "Rush-9" detalhada
+  // Braço direito + Pistola Tática "Rush-9" centrada no eixo exato do laser e da bala (x = 0)
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.41, 0.4, 0.04);
-  const sleeve = cyl(0.115, 0.1, 0.36, torsoMat, 0, 0, 0.17, 10);
+  rightArm.position.set(0.3, 0.4, 0.06);
+  const armAimPivot = new THREE.Group();
+  armAimPivot.rotation.y = Math.atan2(-0.3, 0.3);
+  const sleeve = cyl(0.112, 0.098, 0.38, torsoMat, 0, 0, 0.2, 10);
   sleeve.rotation.x = Math.PI / 2;
-  rightArm.add(sleeve);
-  rightArm.add(sphere(0.108, skinMat, 0, 0, 0.35, 10));
+  armAimPivot.add(sleeve);
+  rightArm.add(armAimPivot);
+  rightArm.add(sphere(0.105, skinMat, -0.3, 0, 0.3, 10));
 
   const gunGroup = new THREE.Group();
-  gunGroup.position.set(0, 0.02, 0.43);
+  gunGroup.position.set(-0.3, 0.02, 0.3);
 
   const gunFrameMat = mat('#2B3038', { roughness: 0.38, metalness: 0.6 });
   const gunSlideMat = mat('#4B5563', { roughness: 0.28, metalness: 0.78 });
@@ -789,9 +787,9 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
     }
   }
 
-  // Mira Laser 3D Dupla (núcleo sólido + halo aditivo + retícula no impacto)
+  // Mira Laser 3D Dupla co-linear ao cano e ao trajeto da bala (x = 0, z = RUSH_MUZZLE_OFFSET)
   const laserGroup = new THREE.Group();
-  laserGroup.position.set(0.41, 0.49, 0.92);
+  laserGroup.position.set(0, 0.48, RUSH_MUZZLE_OFFSET);
 
   const coreGeo = new THREE.CylinderGeometry(0.022, 0.022, 1, 6);
   coreGeo.rotateX(Math.PI / 2);
@@ -862,7 +860,7 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
     laserDot,
     laserReticle,
     dashRing,
-    dashCones,
+    dashRingMat,
     healGroup,
     healRing,
     baseRing,
@@ -870,6 +868,8 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
     animPhase: Math.random() * Math.PI * 2,
     prevCycleHalf: 0,
     runBlend: 0,
+    dashBlend: 0,
+    dashDustTimer: 0,
     currentX: 0,
     currentZ: 0,
     currentAimAngle: 0,
@@ -904,6 +904,9 @@ export interface AvatarUpdateResult {
   footstep: boolean;
   footX: number;
   footZ: number;
+  dashDust: boolean;
+  dashDustX: number;
+  dashDustZ: number;
 }
 
 export function updateAvatar3DRig(
@@ -914,6 +917,7 @@ export function updateAvatar3DRig(
     vx: number;
     vz: number;
     aimAngle: number;
+    dashAngle?: number;
     laserDistance: number;
     laserHitsEnemy: boolean;
     isAiming: boolean;
@@ -929,7 +933,14 @@ export function updateAvatar3DRig(
     timeSec: number;
   },
 ): AvatarUpdateResult {
-  const result: AvatarUpdateResult = { footstep: false, footX: opts.x, footZ: opts.z };
+  const result: AvatarUpdateResult = {
+    footstep: false,
+    footX: opts.x,
+    footZ: opts.z,
+    dashDust: false,
+    dashDustX: opts.x,
+    dashDustZ: opts.z,
+  };
   rig.root.visible = opts.alive;
   if (!opts.alive) return result;
 
@@ -938,22 +949,56 @@ export function updateAvatar3DRig(
   }
   rig.prevHp = opts.hp;
 
-  // Interpolação independente de framerate
+  const prevX = rig.currentX;
+  const prevZ = rig.currentZ;
+
+  // Interpolação firme sem derrape residual
   if (!rig.initialized || opts.skipPositionLerp) {
     rig.currentX = opts.x;
     rig.currentZ = opts.z;
   } else {
-    const posAlpha = 1 - Math.exp(-16 * opts.dt);
-    rig.currentX += (opts.x - rig.currentX) * posAlpha;
-    rig.currentZ += (opts.z - rig.currentZ) * posAlpha;
+    const dx = opts.x - rig.currentX;
+    const dz = opts.z - rig.currentZ;
+    if (Math.hypot(dx, dz) < 0.02) {
+      rig.currentX = opts.x;
+      rig.currentZ = opts.z;
+    } else {
+      const posAlpha = 1 - Math.exp(-22 * opts.dt);
+      rig.currentX += dx * posAlpha;
+      rig.currentZ += dz * posAlpha;
+    }
   }
 
-  const aimAlpha = rig.initialized ? 1 - Math.exp(-22 * opts.dt) : 1;
+  const aimAlpha = !rig.initialized
+    ? 1
+    : opts.isLocal
+      ? opts.isAiming
+        ? 1
+        : 1 - Math.exp(-36 * opts.dt)
+      : 1 - Math.exp(-22 * opts.dt);
   rig.currentAimAngle = lerpAngle(rig.currentAimAngle, opts.aimAngle, aimAlpha);
 
-  const speed = Math.hypot(opts.vx, opts.vz);
-  const moveAngleTarget = speed > 0.45 ? Math.atan2(opts.vz, opts.vx) : rig.currentAimAngle;
-  const legAlpha = rig.initialized ? 1 - Math.exp(-14 * opts.dt) : 1;
+  const actualVx = rig.initialized ? (rig.currentX - prevX) / Math.max(0.001, opts.dt) : 0;
+  const actualVz = rig.initialized ? (rig.currentZ - prevZ) / Math.max(0.001, opts.dt) : 0;
+  const actualSpeed = Math.hypot(actualVx, actualVz);
+  const inputSpeed = Math.hypot(opts.vx, opts.vz);
+  const rawSpeed = opts.skipPositionLerp ? inputSpeed : Math.max(inputSpeed * 0.65, actualSpeed);
+  const speed = rawSpeed > 0.35 ? rawSpeed : 0;
+
+  const moveAngleTarget =
+    opts.dashing && opts.dashAngle !== undefined
+      ? opts.dashAngle
+      : speed > 0.35
+        ? Math.atan2(
+            opts.skipPositionLerp ? opts.vz : actualSpeed > 0.35 ? actualVz : opts.vz,
+            opts.skipPositionLerp ? opts.vx : actualSpeed > 0.35 ? actualVx : opts.vx,
+          )
+        : rig.currentAimAngle;
+  const legAlpha = !rig.initialized
+    ? 1
+    : opts.dashing
+      ? 1 - Math.exp(-40 * opts.dt)
+      : 1 - Math.exp(-26 * opts.dt);
   const prevLegsAngle = rig.currentLegsAngle;
   rig.currentLegsAngle = lerpAngle(rig.currentLegsAngle, moveAngleTarget, legAlpha);
 
@@ -963,14 +1008,26 @@ export function updateAvatar3DRig(
 
   rig.initialized = true;
   rig.root.position.set(rig.currentX, 0, rig.currentZ);
+  rig.root.scale.set(1, 1, 1);
 
   // Separação pernas (direção da corrida) vs tronco superior (direção da mira laser)
   rig.legsPivot.rotation.y = Math.PI / 2 - rig.currentLegsAngle;
   rig.upperBodyPivot.rotation.y = Math.PI / 2 - rig.currentAimAngle;
 
-  // Blending suave corrida vs idle (inércia orgânica)
-  const targetBlend = !opts.healing && !opts.dashing && speed > 0.4 ? Math.min(1, speed / 6.2) : 0;
-  rig.runBlend += (targetBlend - rig.runBlend) * (1 - Math.exp(-15 * opts.dt));
+  // Parada firme imediata ao soltar o analógico (sem patinar no chão)
+  const targetBlend = !opts.healing && !opts.dashing && speed > 0.35 ? Math.min(1, speed / 6.2) : 0;
+  const blendRate = targetBlend === 0 ? 32 : 24;
+  rig.runBlend += (targetBlend - rig.runBlend) * (1 - Math.exp(-blendRate * opts.dt));
+  if (targetBlend === 0 && rig.runBlend < 0.03) {
+    rig.runBlend = 0;
+  }
+
+  // Transição suave de entrada e saída do Dash
+  const dashTarget = opts.dashing ? 1 : 0;
+  rig.dashBlend += (dashTarget - rig.dashBlend) * (1 - Math.exp(-(opts.dashing ? 28 : 22) * opts.dt));
+  if (!opts.dashing && rig.dashBlend < 0.02) {
+    rig.dashBlend = 0;
+  }
 
   if (opts.healing) {
     // Postura concentrada usando Kit Médico nas mãos
@@ -985,30 +1042,38 @@ export function updateAvatar3DRig(
     rig.handMedkit.visible = true;
     rig.upperBodyPivot.position.y = 0.44 + Math.sin(opts.timeSec * 7) * 0.025;
     rig.torsoGroup.rotation.set(0.14, 0, 0);
-    rig.root.scale.set(1, 1, 1);
-  } else if (opts.dashing) {
-    // Pose aerodinâmica de Dash com squash-and-stretch
+    rig.torsoGroup.position.x = 0;
+  } else if (opts.dashing || rig.dashBlend > 0.05) {
+    const db = rig.dashBlend;
     rig.gunGroup.visible = true;
     rig.handMedkit.visible = false;
-    rig.leftHip.rotation.x = -0.82;
-    rig.leftKnee.rotation.x = 0.72;
-    rig.rightHip.rotation.x = 0.72;
-    rig.rightKnee.rotation.x = 0.28;
-    rig.leftShoulder.rotation.set(0.85, 0, -0.18);
-    rig.leftElbow.rotation.x = -0.5;
+    rig.leftHip.rotation.x = -0.68 * db;
+    rig.leftKnee.rotation.x = 0.55 * db;
+    rig.rightHip.rotation.x = 0.62 * db;
+    rig.rightKnee.rotation.x = 0.25 * db;
+    rig.leftShoulder.rotation.set(0.65 * db, 0, -0.18);
+    rig.leftElbow.rotation.x = -0.45 * db;
     rig.rightArm.rotation.set(0, 0, 0);
-    rig.upperBodyPivot.position.y = 0.58;
-    rig.torsoGroup.rotation.set(0.32, 0, 0);
-    rig.root.scale.set(0.92, 0.94, 1.15);
+    rig.upperBodyPivot.position.y = 0.52 - 0.06 * db;
+    rig.torsoGroup.rotation.set(0.28 * db, 0, 0);
+    rig.torsoGroup.position.x = 0;
+
+    if (opts.dashing) {
+      rig.dashDustTimer += opts.dt;
+      if (rig.dashDustTimer >= 0.035) {
+        rig.dashDustTimer = 0;
+        result.dashDust = true;
+        result.dashDustX = rig.currentX;
+        result.dashDustZ = rig.currentZ;
+      }
+    }
   } else {
     rig.gunGroup.visible = true;
     rig.handMedkit.visible = false;
-    rig.root.scale.set(1, 1, 1);
 
     const b = rig.runBlend;
     if (b > 0.04) {
-      rig.animPhase += opts.dt * (12.5 + b * 3.5);
-      // Detecta passo a cada meio-ciclo para spawnar poeira nos pés
+      rig.animPhase += opts.dt * Math.max(10, speed * 3.0);
       const cycleHalf = Math.floor(rig.animPhase / Math.PI);
       if (cycleHalf !== rig.prevCycleHalf) {
         rig.prevCycleHalf = cycleHalf;
@@ -1019,7 +1084,7 @@ export function updateAvatar3DRig(
         }
       }
     } else {
-      rig.animPhase += opts.dt * 2.6;
+      rig.animPhase += opts.dt * 2.4;
     }
 
     const swing = Math.sin(rig.animPhase);
@@ -1027,22 +1092,19 @@ export function updateAvatar3DRig(
     rig.leftHip.rotation.x = hipSwing;
     rig.rightHip.rotation.x = -hipSwing;
 
-    // Flexão natural do joelho (só dobra para trás quando a perna balança para trás/sobe)
     rig.leftKnee.rotation.x = Math.max(0.05, -swing * 0.95) * b;
     rig.rightKnee.rotation.x = Math.max(0.05, swing * 0.95) * b;
 
-    // Braço esquerdo em contra-fase às pernas
     rig.leftShoulder.rotation.set(-swing * 0.78 * b - 0.1 * (1 - b), 0, -0.14);
     rig.leftElbow.rotation.x = (-0.58 - Math.max(0, swing) * 0.4) * b - 0.22 * (1 - b);
 
-    // Quique vertical do quadril (2x frequência) + balanço lateral + contra-rotação do tronco + lean em curva
-    const bobRun = Math.abs(Math.sin(rig.animPhase)) * 0.11 * b;
-    const bobIdle = Math.sin(opts.timeSec * 3.2) * 0.024 * (1 - b);
+    const bobRun = Math.abs(Math.sin(rig.animPhase)) * 0.1 * b;
+    const bobIdle = Math.sin(opts.timeSec * 3.0) * 0.02 * (1 - b);
     rig.upperBodyPivot.position.y = 0.52 + bobRun + bobIdle;
 
-    const bankRoll = Math.max(-0.2, Math.min(0.2, turnRate * 1.4));
-    rig.torsoGroup.rotation.set(0.11 * b, swing * 0.15 * b, bankRoll);
-    rig.torsoGroup.position.x = Math.cos(rig.animPhase) * 0.04 * b;
+    const bankRoll = Math.max(-0.18, Math.min(0.18, turnRate * 1.2));
+    rig.torsoGroup.rotation.set(0.1 * b, swing * 0.14 * b, bankRoll);
+    rig.torsoGroup.position.x = Math.cos(rig.animPhase) * 0.035 * b;
   }
 
   // Animação de Tiro (coice no braço + blowback do ferrolho + muzzle flash 68ms)
@@ -1050,12 +1112,12 @@ export function updateAvatar3DRig(
     rig.recoilTimer = Math.max(0, rig.recoilTimer - opts.dt);
     const k = rig.recoilTimer / 0.14;
     rig.rightArm.rotation.x = -0.34 * k;
-    rig.rightArm.position.z = 0.04 - 0.09 * k;
+    rig.rightArm.position.z = 0.06 - 0.09 * k;
     rig.gunSlide.position.z = 0.18 - 0.095 * k;
   } else {
     if (!opts.healing) {
       rig.rightArm.rotation.x = 0;
-      rig.rightArm.position.z = 0.04;
+      rig.rightArm.position.z = 0.06;
     }
     rig.gunSlide.position.z = 0.18;
   }
@@ -1102,7 +1164,7 @@ export function updateAvatar3DRig(
   const showLaser = !opts.healing && (opts.isLocal || opts.isAiming);
   rig.laserGroup.visible = showLaser;
   if (showLaser) {
-    const beamLen = Math.max(0.25, opts.laserDistance - 0.9);
+    const beamLen = Math.max(0.15, opts.laserDistance - RUSH_MUZZLE_OFFSET);
     const thickness = opts.isAiming ? 1.55 : 0.92;
     rig.laserCore.scale.set(thickness, thickness, beamLen);
     rig.laserGlow.scale.set(thickness * 1.15, thickness * 1.15, beamLen);
@@ -1119,11 +1181,12 @@ export function updateAvatar3DRig(
     rig.laserReticle.scale.setScalar(opts.laserHitsEnemy ? 1.35 * pulse : 0.92);
   }
 
-  // FX Dash
-  rig.dashRing.visible = opts.dashing;
-  rig.dashCones.visible = opts.dashing;
-  if (opts.dashing) {
-    rig.dashRing.scale.setScalar(1.0 + Math.sin(opts.timeSec * 36) * 0.22);
+  // FX Dash suave (anel expandindo sem piscar)
+  const db = rig.dashBlend;
+  rig.dashRing.visible = db > 0.04;
+  if (db > 0.04) {
+    rig.dashRing.scale.setScalar(0.85 + db * 0.6);
+    rig.dashRingMat.opacity = db * 0.68;
   }
 
   // FX Kit Médico

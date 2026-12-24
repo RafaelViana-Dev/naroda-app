@@ -433,4 +433,73 @@ describe('RushEngine (Hora do Rush)', () => {
     expect(state.phase).toBe('FINISHED');
     expect(state.winnerPlayerId).toBe('p-2');
   });
+
+  it('usa ângulo explícito no dash, trava mira após disparo e emite WALL_HIT colado na parede', () => {
+    const players = makePlayers(['Ana', 'Beto']);
+    let now = 20_000;
+    const state = RushEngine.createMatch(
+      1,
+      players,
+      { ...DEFAULT_RUSH_SETTINGS, mapSelection: 'praca-churrasco' },
+      null,
+      now,
+      0,
+    );
+    const ana = state.players.get('p-1')!;
+
+    // Dash respeita angle explícito independentemente da direção atual do analógico
+    RushEngine.handleInput(state, 'p-1', { moveX: 1, moveZ: 0, isAiming: false }, now);
+    const explicitDashAngle = Math.PI * 0.75;
+    expect(
+      RushEngine.handleAction(state, 'p-1', { action: 'DASH', angle: explicitDashAngle }, now),
+    ).toBe(true);
+    expect(ana.dashing).toBe(true);
+    expect(ana.dashDirX).toBeCloseTo(Math.cos(explicitDashAngle), 5);
+    expect(ana.dashDirZ).toBeCloseTo(Math.sin(explicitDashAngle), 5);
+
+    // Finaliza dash antes de testar mira travada por disparo
+    now += 400;
+    RushEngine.tick(state, players, now);
+
+    const shotAngle = -Math.PI / 3;
+    expect(
+      RushEngine.handleAction(state, 'p-1', { action: 'SHOOT', angle: shotAngle, autoAim: false }, now),
+    ).toBe(true);
+    expect(ana.aimAngle).toBeCloseTo(shotAngle, 5);
+    expect(ana.aimLockEndsAt).toBeGreaterThan(now);
+
+    // Movimento imediato sem mirar manualmente mantém a direção do último disparo durante aimLock
+    RushEngine.handleInput(state, 'p-1', { moveX: 0, moveZ: 1, isAiming: false }, now + 50);
+    expect(ana.aimAngle).toBeCloseTo(shotAngle, 5);
+
+    // Após o término do aimLock, mover sem mirar volta a atualizar aimAngle
+    RushEngine.handleInput(state, 'p-1', { moveX: 0, moveZ: 1, isAiming: false }, now + 400);
+    expect(ana.aimAngle).toBeCloseTo(Math.PI / 2, 5);
+
+    // Caminha para leste até encostar em uma parede/obstáculo sólido e dispara colado nela
+    let prevX = ana.x;
+    let steadyTicks = 0;
+    for (let i = 0; i < 80 && steadyTicks < 3; i += 1) {
+      now += 100;
+      RushEngine.handleInput(state, 'p-1', { moveX: 1, moveZ: 0, isAiming: false }, now);
+      RushEngine.tick(state, players, now);
+      if (Math.abs(ana.x - prevX) < 1e-4) {
+        steadyTicks += 1;
+      } else {
+        steadyTicks = 0;
+      }
+      prevX = ana.x;
+    }
+    expect(steadyTicks).toBeGreaterThanOrEqual(3);
+
+    const eventsBefore = state.pendingEvents.length;
+    const bulletsBefore = state.bullets.length;
+    const ammoBefore = ana.ammo;
+    expect(
+      RushEngine.handleAction(state, 'p-1', { action: 'SHOOT', angle: 0, autoAim: false }, now),
+    ).toBe(true);
+    expect(ana.ammo).toBe(ammoBefore - 1);
+    expect(state.bullets.length).toBe(bulletsBefore);
+    expect(state.pendingEvents.slice(eventsBefore).some((e) => e.kind === 'WALL_HIT')).toBe(true);
+  });
 });

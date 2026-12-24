@@ -1,7 +1,8 @@
 import {
+  RUSH_ANALOG_DEADZONE,
+  RUSH_DASH_COOLDOWN_MS,
   RUSH_DASH_COST,
   RUSH_DASH_DURATION_MS,
-  RUSH_LASER_RANGE,
   RUSH_MAG_SIZE,
   RUSH_MAX_HP,
   RUSH_MAX_STAMINA,
@@ -9,7 +10,6 @@ import {
   RushEventKind,
   RushFrameSnapshot,
   RushPlayerSnapshot,
-  findAutoAimAngle,
   getRushMapById,
 } from '@naroda/shared';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -168,7 +168,10 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
     aimAngle: 0,
     isAiming: false,
     hasAimOverride: false,
+    aimLockUntil: 0,
+    lastStopAt: 0,
     localDashUntil: 0,
+    localDashCooldownUntil: 0,
     localDashDirX: 1,
     localDashDirZ: 0,
     localShotSeq: 0,
@@ -282,7 +285,7 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
       sendRushInput({
         moveX: lc.moveX,
         moveZ: lc.moveZ,
-        aimAngle: lc.hasAimOverride ? lc.aimAngle : undefined,
+        aimAngle: lc.hasAimOverride || now < lc.aimLockUntil ? lc.aimAngle : undefined,
         isAiming: lc.isAiming,
       });
     },
@@ -290,21 +293,31 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
   );
 
   const triggerDash = useCallback(() => {
+    const now = Date.now();
+    const lc = localControlRef.current;
+    if (now < lc.localDashUntil || now < lc.localDashCooldownUntil) return;
+
     const snap = getLatestRushSnapshot();
     const me = snap?.players.find((p) => p.playerId === localPlayerId && p.alive);
     if (!me || snap?.phase !== 'PLAYING' || me.stamina < RUSH_DASH_COST || me.dashing) return;
 
-    const lc = localControlRef.current;
     const moveMag = Math.hypot(lc.moveX, lc.moveZ);
-    const dx = moveMag > 0.14 ? lc.moveX / moveMag : Math.cos(me.aimAngle);
-    const dz = moveMag > 0.14 ? lc.moveZ / moveMag : Math.sin(me.aimAngle);
+    const dashAngle =
+      moveMag >= RUSH_ANALOG_DEADZONE
+        ? Math.atan2(lc.moveZ, lc.moveX)
+        : now < lc.aimLockUntil || lc.hasAimOverride
+          ? lc.aimAngle
+          : me.aimAngle;
+    const dx = Math.cos(dashAngle);
+    const dz = Math.sin(dashAngle);
     lc.localDashDirX = dx;
     lc.localDashDirZ = dz;
-    lc.localDashUntil = Date.now() + RUSH_DASH_DURATION_MS;
+    lc.localDashUntil = now + RUSH_DASH_DURATION_MS;
+    lc.localDashCooldownUntil = now + RUSH_DASH_COOLDOWN_MS;
 
     void triggerHapticLight();
     rushAudio.playDash();
-    sendRushAction({ action: 'DASH' });
+    sendRushAction({ action: 'DASH', angle: dashAngle });
   }, [localPlayerId, sendRushAction]);
 
   const triggerReload = useCallback(() => {
@@ -481,6 +494,13 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
 
         localControlRef.current.moveX = nx / ANALOG_RADIUS;
         localControlRef.current.moveZ = ny / ANALOG_RADIUS;
+        if (
+          !localControlRef.current.hasAimOverride &&
+          Date.now() >= localControlRef.current.aimLockUntil &&
+          dist >= ANALOG_RADIUS * RUSH_ANALOG_DEADZONE
+        ) {
+          localControlRef.current.aimAngle = Math.atan2(ny, nx);
+        }
         emitInputThrottled(false);
       } else if (role === 'shoot') {
         const dx = pt.x - shootOriginRef.current.x;
@@ -516,6 +536,7 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
       if (role === 'analog') {
         localControlRef.current.moveX = 0;
         localControlRef.current.moveZ = 0;
+        localControlRef.current.lastStopAt = Date.now();
         setAnalog((prev) => ({ ...prev, active: false, knobX: 0, knobY: 0 }));
         emitInputThrottled(true);
       } else if (role === 'shoot') {
@@ -535,27 +556,22 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
           return;
         }
 
-        let fireAngle = draggedAngle;
-        if (!wasDragged) {
-          const mapDef = getRushMapById(snap.mapId);
-          const enemies = snap.players
-            .filter((p) => p.alive && p.playerId !== localPlayerId)
-            .map((p) => ({ playerId: p.playerId, x: p.x, z: p.z }));
-          fireAngle = findAutoAimAngle(
-            me.x,
-            me.z,
-            me.aimAngle,
-            enemies,
-            mapDef,
-            RUSH_LASER_RANGE,
-          );
-        }
+        const now = Date.now();
+        const fallbackAim =
+          now < lc.aimLockUntil
+            ? lc.aimAngle
+            : Math.hypot(lc.moveX, lc.moveZ) >= RUSH_ANALOG_DEADZONE
+              ? Math.atan2(lc.moveZ, lc.moveX)
+              : me.aimAngle;
+        const fireAngle = wasDragged ? draggedAngle : fallbackAim;
 
+        lc.aimAngle = fireAngle;
+        lc.aimLockUntil = now + 260;
         lc.localShotSeq += 1;
         lc.localShotAngle = fireAngle;
         void triggerHapticLight();
         rushAudio.playShoot(true);
-        sendRushAction({ action: 'SHOOT', angle: fireAngle, autoAim: !wasDragged });
+        sendRushAction({ action: 'SHOOT', angle: fireAngle, autoAim: false });
         emitInputThrottled(true);
       } else {
         setPressedBtn(null);

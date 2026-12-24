@@ -21,7 +21,6 @@ import { Icon } from '../src/components/Icon';
 import { NarodaButton } from '../src/components/NarodaButton';
 import {
   ColorfulOutlineTitle,
-  HoraDoRushCardArt,
   MaskingTape,
   PartyCrowdFooter,
   SintoniaCardArt,
@@ -40,7 +39,9 @@ import {
 const LOGO_MEDALLION = require('../assets/sketch/logo-medallion.png') as ImageSourcePropType;
 const ART_QUEM_SOU_EU = require('../assets/sketch/game-quem-sou-eu.png') as ImageSourcePropType;
 const ART_ADEDONHA = require('../assets/sketch/game-adedonha.png') as ImageSourcePropType;
+const ART_RUSH = require('../assets/sketch/game-rush.png') as ImageSourcePropType;
 const ART_IMPOSTOR = require('../assets/sketch/game-impostor.png') as ImageSourcePropType;
+const ART_LOBISOMEM = require('../assets/sketch/game-lobisomem.png') as ImageSourcePropType;
 const ART_BOMBA = require('../assets/sketch/game-bomba.png') as ImageSourcePropType;
 const ART_MIMICA = require('../assets/sketch/game-mimica.png') as ImageSourcePropType;
 
@@ -218,7 +219,7 @@ export default function HomeScreen() {
       id: 'hora-do-rush',
       title: creatingRoom ? 'CRIANDO...' : 'HORA DO\nRUSH!',
       kind: 'MULTI',
-      customArt: <HoraDoRushCardArt />,
+      art: ART_RUSH,
       badge: '3D • 2-6 jog.',
       tapeA: 'top-left',
       tapeB: 'bottom-right',
@@ -233,6 +234,16 @@ export default function HomeScreen() {
       tapeA: 'bottom-left',
       tapeB: 'top-right',
       onPress: () => setImpostorPickerOpen(true),
+    },
+    {
+      id: 'lobisomem',
+      title: 'LOBISOMEM!',
+      kind: 'SINGLE',
+      art: ART_LOBISOMEM,
+      badge: '5+ jogadores',
+      tapeA: 'top-left',
+      tapeB: 'bottom-right',
+      onPress: () => router.push('/werewolf/local'),
     },
     {
       id: 'bomba',

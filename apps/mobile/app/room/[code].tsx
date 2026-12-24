@@ -1485,30 +1485,35 @@ export default function RoomScreen() {
           </Text>
 
           <View style={{ gap: SPACING.sm, marginTop: SPACING.lg }}>
-            {review?.groups.map((group) => {
+            {review?.groups.map((group, gIdx) => {
               const iAmAuthor = group.entries.some((e) => e.playerId === playerId);
               const iRejected = group.rejectVoterIds.includes(playerId);
-              const pts = group.entries[0]?.points ?? 0;
-              const authors = group.entries.map((e) => e.nickname).join(', ');
-              const ptsLabel = `${pts} ${pts === 1 ? 'pt' : 'pts'}`;
-              const firstPlayer = room.players.find(
-                (p) => p.playerId === group.entries[0]?.playerId,
-              );
+              const repeatCount = group.entries.length;
+              const contestCount = group.rejectVoterIds.length;
+              const statusText = !group.isValidFormat
+                ? 'Inválida ou em branco'
+                : group.isRejected
+                  ? 'Anulada por contestação'
+                  : repeatCount >= 2
+                    ? `Repetida (${repeatCount}x)${contestCount > 0 ? ` · ${contestCount} contestação(ões)` : ''}`
+                    : contestCount > 0
+                      ? `${contestCount} contestação(ões)`
+                      : 'Resposta anônima';
 
               return (
                 <View
                   key={group.normalizedAnswer}
                   style={[
                     styles.reviewGroupCard,
-                    (!group.isValidFormat || pts === 0) && { opacity: 0.7 },
+                    (!group.isValidFormat || group.isRejected) && { opacity: 0.65 },
                   ]}
                 >
-                  <AvatarView avatar={firstPlayer?.avatar} size={36} rounded bordered />
+                  <View style={styles.anonBadge}>
+                    <Text style={styles.anonBadgeText}>#{gIdx + 1}</Text>
+                  </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.reviewWord}>{group.displayAnswer}</Text>
-                    <Text style={styles.reviewAuthors}>
-                      {authors} · {ptsLabel}
-                    </Text>
+                    <Text style={styles.reviewAuthors}>{statusText}</Text>
                   </View>
 
                   {group.isValidFormat && !iAmAuthor && isActivePlayer ? (
@@ -1575,21 +1580,58 @@ export default function RoomScreen() {
             totalPoints: p.score,
           }));
 
+    if (!isFinished) {
+      return renderPageShell(
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
+          {renderHeader()}
+          <ColorfulOutlineTitle
+            lines={['RODADA', 'FECHADA!']}
+            fontSize={34}
+            rightBadge="stars"
+          />
+          <SketchRibbonBanner
+            text={`RODADA ${ad.roundNumber} DE ${ad.totalRounds}`}
+            trailingEmoji="🤫"
+          />
+
+          <View style={styles.sketchHeroCard}>
+            <MaskingTape position="top-left" width={38} height={12} />
+            <MaskingTape position="top-right" width={38} height={12} />
+            <View style={styles.iconWell}>
+              <Icon name="lock" size={28} color={COLORS.ink} />
+            </View>
+            <Text style={styles.heroTitle}>Pontos em segredo!</Text>
+            <Text style={[styles.subtitle, { textAlign: 'center', marginBottom: 0 }]}>
+              A pontuação desta rodada foi computada. O campeão e o total de pontos de cada jogador só serão revelados no final da partida!
+            </Text>
+          </View>
+
+          {isHost ? (
+            <NarodaButton
+              label="PRÓXIMA RODADA!"
+              iconRight="arrow-right"
+              pill
+              onPress={() => void store.nextAdedonhaRound()}
+              style={{ marginTop: SPACING.xl }}
+            />
+          ) : (
+            <Text style={styles.waitingHostText}>Aguardando o anfitrião.</Text>
+          )}
+        </ScrollView>,
+      );
+    }
+
     return renderPageShell(
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
         {renderHeader()}
         <ColorfulOutlineTitle
-          lines={isFinished ? ['FIM DE', 'JOGO!'] : ['PLACAR DA', 'RODADA!']}
+          lines={['FIM DE', 'JOGO!']}
           fontSize={34}
           rightBadge="stars"
         />
         <SketchRibbonBanner
-          text={
-            isFinished
-              ? `${ranked[0]?.nickname ?? ''} VENCEU!`
-              : `RODADA ${ad.roundNumber} DE ${ad.totalRounds}`
-          }
-          trailingEmoji={isFinished ? '🏆' : '⭐'}
+          text={`${ranked[0]?.nickname ?? ''} VENCEU!`}
+          trailingEmoji="🏆"
         />
 
         <SketchPodium
@@ -1617,37 +1659,24 @@ export default function RoomScreen() {
               <Text style={styles.rankText}>{idx + 1}º</Text>
               <AvatarView avatar={s.avatar} size={44} rounded bordered />
               <Text style={[styles.playerName, { flex: 1 }]}>{s.nickname}</Text>
-              <Text style={styles.scorePts}>
-                {s.totalPoints} pts (+{s.roundPoints})
-              </Text>
+              <Text style={styles.scorePts}>{s.totalPoints} pts</Text>
             </View>
           ))}
         </View>
 
         {isHost ? (
           <View style={{ gap: SPACING.sm, marginTop: SPACING.xl }}>
-            {isFinished ? (
-              <>
-                <NarodaButton
-                  label="JOGAR NOVAMENTE!"
-                  rightEmoji="🚀"
-                  pill
-                  onPress={() => void store.playAgain()}
-                />
-                <NarodaButton
-                  label="Trocar de jogo"
-                  variant="secondary"
-                  onPress={() => void store.backToLobby()}
-                />
-              </>
-            ) : (
-              <NarodaButton
-                label="PRÓXIMA RODADA!"
-                iconRight="arrow-right"
-                pill
-                onPress={() => void store.nextAdedonhaRound()}
-              />
-            )}
+            <NarodaButton
+              label="JOGAR NOVAMENTE!"
+              rightEmoji="🚀"
+              pill
+              onPress={() => void store.playAgain()}
+            />
+            <NarodaButton
+              label="Trocar de jogo"
+              variant="secondary"
+              onPress={() => void store.backToLobby()}
+            />
           </View>
         ) : (
           <Text style={styles.waitingHostText}>Aguardando o anfitrião.</Text>
@@ -2268,6 +2297,22 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
     padding: SPACING.md,
     ...sketchShadow(2),
+  },
+  anonBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.amber,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  anonBadgeText: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.ink,
+    fontSize: 13,
+    fontWeight: '700',
   },
   reviewWord: {
     fontFamily: FONT_FAMILY.display,

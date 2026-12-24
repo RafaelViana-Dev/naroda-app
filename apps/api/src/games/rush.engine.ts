@@ -20,6 +20,7 @@ import {
   RUSH_MEDKIT_HEAL_DURATION_MS,
   RUSH_MEDKIT_PICKUP_RADIUS,
   RUSH_MEDKIT_RESPAWN_MS,
+  RUSH_MUZZLE_OFFSET,
   RUSH_PLAYER_RADIUS,
   RUSH_RELOAD_DURATION_MS,
   RUSH_RUN_SPEED,
@@ -54,6 +55,7 @@ export interface InternalRushPlayer {
   moveZ: number;
   aimAngle: number;
   isAiming: boolean;
+  aimLockEndsAt: number;
   hp: number;
   stamina: number;
   ammo: number;
@@ -174,6 +176,7 @@ export class RushEngine {
         moveZ: 0,
         aimAngle: faceCenterAngle,
         isAiming: false,
+        aimLockEndsAt: 0,
         hp: RUSH_MAX_HP,
         stamina: RUSH_MAX_STAMINA,
         ammo: RUSH_MAG_SIZE,
@@ -237,6 +240,7 @@ export class RushEngine {
     state: InternalRushState,
     playerId: string,
     payload: RushInputPayload,
+    nowMs = Date.now(),
   ): void {
     const p = state.players.get(playerId);
     if (!p || !p.alive || state.phase === 'FINISHED') return;
@@ -260,7 +264,7 @@ export class RushEngine {
 
     if (typeof payload.aimAngle === 'number' && Number.isFinite(payload.aimAngle)) {
       p.aimAngle = payload.aimAngle;
-    } else if (mag >= RUSH_ANALOG_DEADZONE && !p.isAiming) {
+    } else if (mag >= RUSH_ANALOG_DEADZONE && !p.isAiming && nowMs >= p.aimLockEndsAt) {
       p.aimAngle = Math.atan2(p.moveZ, p.moveX);
     }
   }
@@ -288,13 +292,18 @@ export class RushEngine {
       p.dashEndsAt = nowMs + RUSH_DASH_DURATION_MS;
       p.dashCooldownEndsAt = nowMs + RUSH_DASH_COOLDOWN_MS;
 
-      const moveMag = Math.hypot(p.moveX, p.moveZ);
-      if (moveMag >= RUSH_ANALOG_DEADZONE) {
-        p.dashDirX = p.moveX / moveMag;
-        p.dashDirZ = p.moveZ / moveMag;
+      if (typeof payload.angle === 'number' && Number.isFinite(payload.angle)) {
+        p.dashDirX = Math.cos(payload.angle);
+        p.dashDirZ = Math.sin(payload.angle);
       } else {
-        p.dashDirX = Math.cos(p.aimAngle);
-        p.dashDirZ = Math.sin(p.aimAngle);
+        const moveMag = Math.hypot(p.moveX, p.moveZ);
+        if (moveMag >= RUSH_ANALOG_DEADZONE) {
+          p.dashDirX = p.moveX / moveMag;
+          p.dashDirZ = p.moveZ / moveMag;
+        } else {
+          p.dashDirX = Math.cos(p.aimAngle);
+          p.dashDirZ = Math.sin(p.aimAngle);
+        }
       }
 
       this.pushEvent(state, {
@@ -347,33 +356,59 @@ export class RushEngine {
 
       p.aimAngle = fireAngle;
       p.isAiming = false;
+      p.aimLockEndsAt = nowMs + 260;
       p.ammo -= 1;
       p.fireCooldownEndsAt = nowMs + RUSH_FIRE_COOLDOWN_MS;
 
       const dirX = Math.cos(fireAngle);
       const dirZ = Math.sin(fireAngle);
-      const muzzleX = p.x + dirX * (RUSH_PLAYER_RADIUS + 0.16);
-      const muzzleZ = p.z + dirZ * (RUSH_PLAYER_RADIUS + 0.16);
+      const muzzleX = p.x + dirX * RUSH_MUZZLE_OFFSET;
+      const muzzleZ = p.z + dirZ * RUSH_MUZZLE_OFFSET;
+      const muzzleObstacleCheck = computeLaserHit(
+        p.x,
+        p.z,
+        fireAngle,
+        RUSH_MUZZLE_OFFSET,
+        state.map,
+      );
 
-      state.bullets.push({
-        id: state.nextBulletId++,
-        ownerId: p.playerId,
-        x: muzzleX,
-        z: muzzleZ,
-        vx: dirX * RUSH_BULLET_SPEED,
-        vz: dirZ * RUSH_BULLET_SPEED,
-        angle: fireAngle,
-        distanceTraveled: 0,
-        maxDistance: RUSH_LASER_RANGE,
-      });
+      if (muzzleObstacleCheck.hitObstacle) {
+        const safeDist = Math.max(0.2, muzzleObstacleCheck.distance);
+        this.pushEvent(state, {
+          kind: 'SHOOT',
+          playerId: p.playerId,
+          x: p.x + dirX * safeDist,
+          z: p.z + dirZ * safeDist,
+          angle: fireAngle,
+        });
+        this.pushEvent(state, {
+          kind: 'WALL_HIT',
+          playerId: p.playerId,
+          x: muzzleObstacleCheck.endX,
+          z: muzzleObstacleCheck.endZ,
+          angle: fireAngle,
+        });
+      } else {
+        state.bullets.push({
+          id: state.nextBulletId++,
+          ownerId: p.playerId,
+          x: muzzleX,
+          z: muzzleZ,
+          vx: dirX * RUSH_BULLET_SPEED,
+          vz: dirZ * RUSH_BULLET_SPEED,
+          angle: fireAngle,
+          distanceTraveled: 0,
+          maxDistance: RUSH_LASER_RANGE,
+        });
 
-      this.pushEvent(state, {
-        kind: 'SHOOT',
-        playerId: p.playerId,
-        x: muzzleX,
-        z: muzzleZ,
-        angle: fireAngle,
-      });
+        this.pushEvent(state, {
+          kind: 'SHOOT',
+          playerId: p.playerId,
+          x: muzzleX,
+          z: muzzleZ,
+          angle: fireAngle,
+        });
+      }
 
       // Auto-inicia recarga quando acaba a última bala (também pode recarregar antes manualmente)
       if (p.ammo === 0) {
@@ -507,7 +542,7 @@ export class RushEngine {
           const dirZ = p.moveZ / mag;
           p.vx = dirX * RUSH_RUN_SPEED;
           p.vz = dirZ * RUSH_RUN_SPEED;
-          if (!p.isAiming) {
+          if (!p.isAiming && nowMs >= p.aimLockEndsAt) {
             p.aimAngle = Math.atan2(dirZ, dirX);
           }
         } else {
