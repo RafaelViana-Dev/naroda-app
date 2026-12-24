@@ -110,12 +110,42 @@ describe('@naroda/shared utils', () => {
     expect(ans.success).toBe(true);
   });
 
-  it('possui catálogo inicial PT-BR rico (180+ cartas, 60+ pares e 36 categorias)', () => {
-    const totalCards = DEFAULT_CATALOG.whoAmIDecks.reduce((acc, deck) => acc + deck.cards.length, 0);
-    expect(DEFAULT_CATALOG.whoAmIDecks).toHaveLength(6);
-    expect(totalCards).toBeGreaterThanOrEqual(180);
+  it('possui catálogo inicial PT-BR atualizado (4 baralhos com 60+ cartas, sem Cultura BR/Churrasco/Música)', () => {
+    expect(DEFAULT_CATALOG.whoAmIDecks).toHaveLength(4);
+
+    for (const deck of DEFAULT_CATALOG.whoAmIDecks) {
+      expect(deck.slug).not.toMatch(/churrasco|cultura|m[úu]sica/i);
+      expect(deck.name).not.toMatch(/churrasco|cultura|m[úu]sica/i);
+      expect(deck.cards.length).toBeGreaterThanOrEqual(60);
+
+      const texts = deck.cards.map((c) => c.text);
+      expect(new Set(texts).size).toBe(texts.length);
+    }
+
+    const celebridades = DEFAULT_CATALOG.whoAmIDecks.find(
+      (d) => d.slug === 'celebridades-personagens',
+    );
+    expect(celebridades).toBeDefined();
+    const celTexts = celebridades!.cards.map((c) => c.text);
+    expect(celTexts).toContain('The Rock (Dwayne Johnson)');
+    expect(celTexts).toContain('Caneta Azul (Manoel Gomes)');
+    expect(celTexts).toContain('Loki');
+    expect(celTexts).toContain('Batman (Bruce Wayne)');
+
+    const filmesSeries = DEFAULT_CATALOG.whoAmIDecks.find((d) => d.slug === 'filmes-series');
+    expect(filmesSeries).toBeDefined();
+    const fsTexts = filmesSeries!.cards.map((c) => c.text);
+    expect(fsTexts).toContain('Kung Fu Panda');
+    expect(fsTexts).toContain('Como Treinar o Seu Dragão');
+    expect(fsTexts).toContain('Dragon Ball Z');
+
     expect(DEFAULT_CATALOG.impostorPairs.length).toBeGreaterThanOrEqual(60);
-    expect(DEFAULT_CATALOG.adedonhaCategories).toHaveLength(36);
+    expect(DEFAULT_CATALOG.impostorPairs.some((p) => p.category === 'Churrasco')).toBe(false);
+
+    expect(DEFAULT_CATALOG.adedonhaCategories).toHaveLength(35);
+    expect(
+      DEFAULT_CATALOG.adedonhaCategories.some((c) => c.name === 'Tem no Churrasco'),
+    ).toBe(false);
   });
 
   it('serializa, valida e sorteia avatares personalizados com fallback para emoji legado', () => {

@@ -86,9 +86,9 @@ describe('NaRoda Multiplayer E2E (NestJS + Socket.IO real)', () => {
     const catRes = await fetch(`${baseUrl}/api/catalog/bootstrap`);
     expect(catRes.status).toBe(200);
     const cat = (await catRes.json()) as { whoAmIDecks: unknown[]; impostorPairs: unknown[]; adedonhaCategories: unknown[] };
-    expect(cat.whoAmIDecks.length).toBe(6);
+    expect(cat.whoAmIDecks.length).toBe(4);
     expect(cat.impostorPairs.length).toBeGreaterThanOrEqual(60);
-    expect(cat.adedonhaCategories.length).toBe(36);
+    expect(cat.adedonhaCategories.length).toBe(35);
   });
 
   it('simula partida completa de Adedonha e Quem é o Impostor com 3 clientes reais', async () => {

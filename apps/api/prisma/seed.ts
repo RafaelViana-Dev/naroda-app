@@ -87,6 +87,28 @@ async function main() {
       });
     }
 
+    const activeDeckSlugs = DEFAULT_CATALOG.whoAmIDecks.map((d) => d.slug);
+    const activeCardIds = DEFAULT_CATALOG.whoAmIDecks.flatMap((d) => d.cards.map((c) => c.id));
+    const activePairIds = DEFAULT_CATALOG.impostorPairs.map((p) => p.id);
+    const activeCategoryNames = DEFAULT_CATALOG.adedonhaCategories.map((c) => c.name);
+
+    await prisma.whoAmICard.updateMany({
+      where: { id: { notIn: activeCardIds } },
+      data: { isActive: false },
+    });
+    await prisma.whoAmIDeck.updateMany({
+      where: { slug: { notIn: activeDeckSlugs } },
+      data: { isActive: false },
+    });
+    await prisma.impostorWordPair.updateMany({
+      where: { id: { notIn: activePairIds } },
+      data: { isActive: false },
+    });
+    await prisma.adedonhaCategory.updateMany({
+      where: { name: { notIn: activeCategoryNames } },
+      data: { isActive: false },
+    });
+
     console.log(
       `[Seed] Concluído! ${DEFAULT_CATALOG.whoAmIDecks.length} baralhos, ${DEFAULT_CATALOG.impostorPairs.length} pares do Impostor e ${DEFAULT_CATALOG.adedonhaCategories.length} categorias de Adedonha.`,
     );

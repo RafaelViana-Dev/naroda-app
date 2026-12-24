@@ -50,6 +50,14 @@ function getDeckAccent(colorHex: string): string {
   return colorHex.toUpperCase() === '#8B5CF6' ? COLORS.coral : colorHex;
 }
 
+function splitCardTitle(text: string): { main: string; alt: string | null } {
+  const match = /^(.+?)\s+\(([^()]+)\)$/.exec(text.trim());
+  if (!match) {
+    return { main: text, alt: null };
+  }
+  return { main: match[1].trim(), alt: match[2].trim() };
+}
+
 export default function WhoAmIScreen() {
   const catalog = useCatalogStore((s) => s.catalog);
   const decks = catalog.whoAmIDecks;
@@ -74,6 +82,14 @@ export default function WhoAmIScreen() {
   const needsNeutralRef = useRef<boolean>(false);
   const cooldownUntilRef = useRef<number>(0);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setSelectedDeckIds((prev) => {
+      const valid = prev.filter((id) => decks.some((d) => d.id === id));
+      if (valid.length > 0) return valid;
+      return decks.length > 0 ? [decks[0].id] : [];
+    });
+  }, [decks]);
 
   useEffect(() => {
     phaseRef.current = phase;
@@ -342,9 +358,23 @@ export default function WhoAmIScreen() {
             <Text style={[styles.timerBadge, timeLeft <= 10 && { color: COLORS.danger }]}>
               {timeLeft}s
             </Text>
-            <Text style={styles.foreheadWord} adjustsFontSizeToFit numberOfLines={3}>
-              {currentCard?.text ?? '...'}
-            </Text>
+            {(() => {
+              const { main, alt } = currentCard
+                ? splitCardTitle(currentCard.text)
+                : { main: '...', alt: null };
+              return (
+                <>
+                  <Text style={styles.foreheadWord} adjustsFontSizeToFit numberOfLines={3}>
+                    {main}
+                  </Text>
+                  {alt ? (
+                    <Text style={styles.foreheadAltWord} adjustsFontSizeToFit numberOfLines={2}>
+                      ou {alt}
+                    </Text>
+                  ) : null}
+                </>
+              );
+            })()}
             <Text style={styles.scoreMini}>Acertos: {totalHits}</Text>
           </View>
         </View>
@@ -464,7 +494,6 @@ export default function WhoAmIScreen() {
             {decks.map((deck) => {
               const active = selectedDeckIds.includes(deck.id);
               const accent = getDeckAccent(deck.colorHex);
-              const isBrFlagOnWeb = Platform.OS === 'web' && deck.slug === 'cultura-resenha-br';
               return (
                 <Pressable
                   key={deck.id}
@@ -477,13 +506,7 @@ export default function WhoAmIScreen() {
                   ]}
                 >
                   <View style={styles.deckTop}>
-                    {isBrFlagOnWeb ? (
-                      <View style={styles.flagBadge}>
-                        <Text style={styles.flagBadgeText}>BR</Text>
-                      </View>
-                    ) : (
-                      <Text style={styles.deckEmoji}>{deck.emoji}</Text>
-                    )}
+                    <Text style={styles.deckEmoji}>{deck.emoji}</Text>
                     {active ? (
                       <View style={styles.deckCheck}>
                         <Icon name="check" size={12} color={COLORS.ink} strokeWidth={2.8} />
@@ -604,20 +627,6 @@ const styles = StyleSheet.create({
     minHeight: 28,
   },
   deckEmoji: { fontSize: 22 },
-  flagBadge: {
-    backgroundColor: COLORS.amber,
-    borderWidth: 1.8,
-    borderColor: COLORS.ink,
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  flagBadgeText: {
-    fontFamily: FONT_FAMILY.display,
-    color: COLORS.ink,
-    fontSize: 12,
-    fontWeight: '700',
-  },
   deckCheck: {
     width: 22,
     height: 22,
@@ -822,6 +831,14 @@ const styles = StyleSheet.create({
     fontSize: FONTS.foreheadWord,
     fontWeight: '700',
     textAlign: 'center',
+  },
+  foreheadAltWord: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
+    fontSize: 22,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginTop: 4,
   },
   scoreMini: {
     fontFamily: FONT_FAMILY.body,

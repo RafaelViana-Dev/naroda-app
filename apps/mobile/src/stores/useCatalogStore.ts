@@ -13,6 +13,17 @@ const HEALTH_TIMEOUT_MS = 55_000;
 
 type ApiStatus = 'idle' | 'waking' | 'online' | 'offline';
 
+function compareContentVersions(a: string | undefined, b: string | undefined): number {
+  const pa = (a ?? '0').split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const pb = (b ?? '0').split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 interface CatalogState {
   catalog: CatalogBootstrapResponse;
   apiStatus: ApiStatus;
@@ -46,8 +57,16 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       const cached = await AsyncStorage.getItem(CATALOG_CACHE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached) as CatalogBootstrapResponse;
-        if (parsed?.whoAmIDecks?.length && parsed?.impostorPairs?.length) {
+        if (
+          parsed?.whoAmIDecks?.length &&
+          parsed?.impostorPairs?.length &&
+          compareContentVersions(parsed.contentVersion, DEFAULT_CATALOG.contentVersion) >= 0
+        ) {
           set({ catalog: parsed });
+        } else {
+          await AsyncStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(DEFAULT_CATALOG)).catch(
+            () => undefined,
+          );
         }
       }
     } catch {
@@ -70,11 +89,14 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       }
       set({ apiStatus: 'online', activeApiUrl: apiUrl });
 
-      // Checa se há nova versão de conteúdo no servidor
+      // Checa se há nova versão de conteúdo no servidor (nunca faz downgrade para catálogo antigo)
       const verRes = await fetchWithTimeout(`${apiUrl}/api/catalog/version`, 10_000);
       if (verRes.ok) {
         const { contentVersion } = (await verRes.json()) as { contentVersion: string };
-        if (contentVersion && contentVersion !== get().catalog.contentVersion) {
+        if (
+          contentVersion &&
+          compareContentVersions(contentVersion, get().catalog.contentVersion) > 0
+        ) {
           const bootRes = await fetchWithTimeout(`${apiUrl}/api/catalog/bootstrap`, 15_000);
           if (bootRes.ok) {
             const fresh = (await bootRes.json()) as CatalogBootstrapResponse;
