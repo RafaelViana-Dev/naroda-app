@@ -11,24 +11,44 @@ import * as THREE from 'three';
 
 export interface Avatar3DRig {
   root: THREE.Group;
-  bodyPivot: THREE.Group;
+  legsPivot: THREE.Group;
+  upperBodyPivot: THREE.Group;
+  torsoGroup: THREE.Group;
   headGroup: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  leftArm: THREE.Group;
+  leftHip: THREE.Group;
+  leftKnee: THREE.Group;
+  rightHip: THREE.Group;
+  rightKnee: THREE.Group;
+  leftShoulder: THREE.Group;
+  leftElbow: THREE.Group;
   rightArm: THREE.Group;
+  gunGroup: THREE.Group;
+  gunSlide: THREE.Mesh;
+  gunMag: THREE.Mesh;
+  muzzleFlashGroup: THREE.Group;
+  handMedkit: THREE.Group;
   laserGroup: THREE.Group;
-  laserBeam: THREE.Mesh;
+  laserCore: THREE.Mesh;
+  laserGlow: THREE.Mesh;
   laserDot: THREE.Mesh;
-  muzzleLocalOffset: THREE.Vector3;
+  laserReticle: THREE.Mesh;
   dashRing: THREE.Mesh;
+  dashCones: THREE.Group;
   healGroup: THREE.Group;
   healRing: THREE.Mesh;
   baseRing: THREE.Mesh;
+  flashMaterials: THREE.MeshStandardMaterial[];
   animPhase: number;
+  prevCycleHalf: number;
+  runBlend: number;
   currentX: number;
   currentZ: number;
-  currentAngle: number;
+  currentAimAngle: number;
+  currentLegsAngle: number;
+  recoilTimer: number;
+  muzzleFlashTimer: number;
+  hitFlashTimer: number;
+  prevHp: number;
   initialized: boolean;
 }
 
@@ -46,7 +66,7 @@ function mat(
 ): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     color,
-    roughness: opts?.roughness ?? 0.62,
+    roughness: opts?.roughness ?? 0.6,
     metalness: opts?.metalness ?? 0.08,
     emissive: opts?.emissive ?? 0x000000,
     emissiveIntensity: opts?.emissiveIntensity ?? 0,
@@ -60,11 +80,15 @@ function basicMat(
   color: string | number,
   opacity = 1,
   transparent = false,
+  additive = false,
 ): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({
     color,
     opacity,
-    transparent: transparent || opacity < 1,
+    transparent: transparent || opacity < 1 || additive,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    depthWrite: !additive,
+    side: additive ? THREE.DoubleSide : THREE.FrontSide,
   });
 }
 
@@ -154,37 +178,30 @@ function add3DFace(headGroup: THREE.Group, cfg: CustomAvatarConfig, skinColor: s
   const tongueMat = mat('#EE6C52', { roughness: 0.5 });
   const beardMat = mat(hairColor, { roughness: 0.85 });
 
-  // Olhos (frente = +Z)
   const leftEye = sphere(0.056, eyeMat, -0.145, 0.04, 0.395, 10);
   const rightEye = sphere(0.056, eyeMat, 0.145, 0.04, 0.395, 10);
 
   if (cfg.faceIdx === 2) {
-    // Piscadinha
     headGroup.add(leftEye);
     const wink = box(0.11, 0.025, 0.03, eyeMat, 0.145, 0.04, 0.405);
     wink.rotation.z = -0.12;
     headGroup.add(wink);
   } else if (cfg.faceIdx === 4) {
-    // Olhos estrelados (dourado)
     const starMat = mat('#F4C94E', { emissive: '#F4B949', emissiveIntensity: 0.45 });
     headGroup.add(sphere(0.068, starMat, -0.145, 0.04, 0.395, 8));
     headGroup.add(sphere(0.068, starMat, 0.145, 0.04, 0.395, 8));
   } else if (cfg.faceIdx === 13) {
-    // Zen (olhos fechados)
     headGroup.add(box(0.11, 0.024, 0.03, eyeMat, -0.145, 0.04, 0.405));
     headGroup.add(box(0.11, 0.024, 0.03, eyeMat, 0.145, 0.04, 0.405));
   } else {
     headGroup.add(leftEye, rightEye);
-    // Brilho nos olhos
     headGroup.add(sphere(0.02, whiteMat, -0.128, 0.062, 0.435, 8));
     headGroup.add(sphere(0.02, whiteMat, 0.162, 0.062, 0.435, 8));
   }
 
-  // Sobrancelhas
   const lBrow = box(0.12, 0.028, 0.035, beardMat, -0.145, 0.135, 0.395);
   const rBrow = box(0.12, 0.028, 0.035, beardMat, 0.145, 0.135, 0.395);
   if (cfg.faceIdx === 15) {
-    // Focado / competitivo
     lBrow.rotation.z = -0.26;
     rBrow.rotation.z = 0.26;
   } else if (cfg.faceIdx === 3) {
@@ -193,24 +210,18 @@ function add3DFace(headGroup: THREE.Group, cfg: CustomAvatarConfig, skinColor: s
   }
   headGroup.add(lBrow, rBrow);
 
-  // Nariz
   headGroup.add(sphere(0.045, mat(skinColor, { roughness: 0.65 }), 0, -0.025, 0.435, 8));
-
-  // Bochechas coradas
   headGroup.add(sphere(0.048, blushMat, -0.24, -0.04, 0.36, 8));
   headGroup.add(sphere(0.048, blushMat, 0.24, -0.04, 0.36, 8));
 
-  // Boca
   if (cfg.faceIdx === 7) {
-    // Chocado
-    headGroup.add(cyl(0.05, 0.05, 0.04, mouthMat, 0, -0.15, 0.395, 10));
-    headGroup.children[headGroup.children.length - 1].rotation.x = Math.PI / 2;
+    const o = cyl(0.05, 0.05, 0.04, mouthMat, 0, -0.15, 0.395, 10);
+    o.rotation.x = Math.PI / 2;
+    headGroup.add(o);
   } else if (cfg.faceIdx === 5) {
-    // Linguinha
     headGroup.add(box(0.15, 0.04, 0.035, mouthMat, 0, -0.145, 0.395));
     headGroup.add(sphere(0.042, tongueMat, 0.04, -0.18, 0.41, 8));
   } else if (cfg.faceIdx === 1) {
-    // Gargalhada
     headGroup.add(box(0.19, 0.085, 0.04, tongueMat, 0, -0.145, 0.388));
     headGroup.add(box(0.16, 0.03, 0.045, whiteMat, 0, -0.115, 0.392));
   } else {
@@ -218,7 +229,6 @@ function add3DFace(headGroup: THREE.Group, cfg: CustomAvatarConfig, skinColor: s
     headGroup.add(box(0.12, 0.018, 0.038, whiteMat, 0, -0.132, 0.397));
   }
 
-  // Barba / Cavanhaque / Bigode
   if (cfg.faceIdx === 9) {
     headGroup.add(box(0.46, 0.21, 0.24, beardMat, 0, -0.22, 0.28));
   } else if (cfg.faceIdx === 10) {
@@ -234,7 +244,6 @@ function add3DHair(headGroup: THREE.Group, hairIdx: number, hairColor: string, h
 
   switch (hairIdx) {
     case 0: {
-      // Bagunçado
       headGroup.add(sphere(0.445, hairMat, 0, 0.12, -0.05, 14));
       headGroup.add(cone(0.14, 0.34, hairMat, -0.18, 0.45, 0.18, 7));
       headGroup.add(cone(0.15, 0.38, hairMat, 0.06, 0.48, 0.12, 7));
@@ -242,7 +251,6 @@ function add3DHair(headGroup: THREE.Group, hairIdx: number, hairColor: string, h
       break;
     }
     case 1: {
-      // Black Power
       const puffs = [
         [0, 0.25, -0.08, 0.34],
         [-0.28, 0.22, -0.04, 0.25],
@@ -259,9 +267,7 @@ function add3DHair(headGroup: THREE.Group, hairIdx: number, hairColor: string, h
       break;
     }
     case 2: {
-      // Espetado + Faixa Ninja
-      const band = cyl(0.455, 0.455, 0.11, mat('#F4EBD7'), 0, 0.2, 0, 16);
-      headGroup.add(band);
+      headGroup.add(cyl(0.455, 0.455, 0.11, mat('#F4EBD7'), 0, 0.2, 0, 16));
       for (let i = -2; i <= 2; i += 1) {
         const sp = cone(0.13, 0.36, hairMat, i * 0.14, 0.46 - Math.abs(i) * 0.04, -0.04, 7);
         sp.rotation.z = -i * 0.25;
@@ -270,7 +276,6 @@ function add3DHair(headGroup: THREE.Group, hairIdx: number, hairColor: string, h
       break;
     }
     case 3: {
-      // Dreads
       headGroup.add(sphere(0.43, hairMat, 0, 0.14, -0.06, 12));
       for (let i = -3; i <= 3; i += 1) {
         const angle = i * 0.42;
@@ -281,52 +286,43 @@ function add3DHair(headGroup: THREE.Group, hairIdx: number, hairColor: string, h
       break;
     }
     case 4: {
-      // Boné pra trás
       headGroup.add(sphere(0.445, mat('#EFE4CB'), 0, 0.14, 0, 14));
-      const brim = box(0.48, 0.06, 0.32, mat('#D5C8AC'), 0, 0.2, -0.44);
-      headGroup.add(brim);
+      headGroup.add(box(0.48, 0.06, 0.32, mat('#D5C8AC'), 0, 0.2, -0.44));
       headGroup.add(sphere(0.055, mat('#EE6C52'), 0, 0.55, 0, 8));
       break;
     }
     case 5: {
-      // Coque alto
       headGroup.add(sphere(0.43, hairMat, 0, 0.12, -0.06, 12));
       headGroup.add(sphere(0.22, hairMat, 0, 0.52, -0.14, 10));
       headGroup.add(cyl(0.14, 0.14, 0.07, mat('#EE6C52'), 0, 0.38, -0.1, 10));
       break;
     }
     case 6: {
-      // Ondulado longo
       headGroup.add(sphere(0.445, hairMat, 0, 0.12, -0.08, 12));
       headGroup.add(box(0.82, 0.58, 0.34, hairMat, 0, -0.12, -0.26));
       break;
     }
     case 7: {
-      // Chanel / Bob
       headGroup.add(sphere(0.445, hairMat, 0, 0.12, -0.05, 12));
       headGroup.add(box(0.88, 0.34, 0.44, hairMat, 0, -0.02, -0.14));
       break;
     }
     case 8: {
-      // Moicano
       headGroup.add(box(0.16, 0.36, 0.68, hairMat, 0, 0.46, -0.04));
       headGroup.add(cone(0.12, 0.3, hairMat, 0, 0.62, 0.14, 7));
       break;
     }
     case 9: {
-      // Degradê
       headGroup.add(cyl(0.42, 0.44, 0.24, hairMat, 0, 0.27, -0.02, 14));
       break;
     }
     case 10: {
-      // Duplo Coque
       headGroup.add(sphere(0.43, hairMat, 0, 0.12, -0.05, 12));
       headGroup.add(sphere(0.19, hairMat, -0.34, 0.42, -0.04, 10));
       headGroup.add(sphere(0.19, hairMat, 0.34, 0.42, -0.04, 10));
       break;
     }
     case 11: {
-      // Tranças / Box Braids
       headGroup.add(sphere(0.43, hairMat, 0, 0.14, -0.05, 12));
       const beadMat = mat('#F4B949');
       for (const sx of [-0.38, -0.28, 0.28, 0.38]) {
@@ -336,7 +332,6 @@ function add3DHair(headGroup: THREE.Group, hairIdx: number, hairColor: string, h
       break;
     }
     case 12: {
-      // Cacheado estilo Pedro (padrão)
       const curls = [
         [0, 0.37, 0.06, 0.22],
         [-0.22, 0.32, 0.08, 0.2],
@@ -353,7 +348,6 @@ function add3DHair(headGroup: THREE.Group, hairIdx: number, hairColor: string, h
       break;
     }
     case 13: {
-      // Topete retrô
       headGroup.add(sphere(0.42, hairMat, 0, 0.16, -0.06, 12));
       const quiff = box(0.46, 0.26, 0.38, hairMat, 0, 0.42, 0.22);
       quiff.rotation.x = -0.35;
@@ -361,12 +355,10 @@ function add3DHair(headGroup: THREE.Group, hairIdx: number, hairColor: string, h
       break;
     }
     case 14: {
-      // Raspado
       headGroup.add(sphere(0.432, shadeMat, 0, 0.11, -0.04, 12));
       break;
     }
     case 15: {
-      // Gorro Street
       headGroup.add(sphere(0.445, mat('#EE6C52'), 0, 0.16, -0.01, 14));
       headGroup.add(cyl(0.455, 0.46, 0.15, mat('#C44A33'), 0, 0.18, 0, 14));
       break;
@@ -376,16 +368,15 @@ function add3DHair(headGroup: THREE.Group, hairIdx: number, hairColor: string, h
   }
 }
 
-function add3DAccessory(headGroup: THREE.Group, bodyPivot: THREE.Group, accessoryIdx: number) {
+function add3DAccessory(headGroup: THREE.Group, torsoGroup: THREE.Group, accessoryIdx: number) {
   const darkMat = mat('#24201D', { roughness: 0.25, metalness: 0.4 });
   const goldMat = mat('#F4C94E', { roughness: 0.3, metalness: 0.7 });
 
   switch (accessoryIdx) {
-    case 1: // Wayfarer / Óculos escuros
-    case 2: // Redondo
-    case 3: // Juliete / Esportivo
+    case 1:
+    case 2:
+    case 3:
     case 4: {
-      // Coração
       const lensColor = accessoryIdx === 4 ? '#EE6C52' : accessoryIdx === 3 ? '#3FA7DC' : '#1E1B18';
       const lensMat = mat(lensColor, { roughness: 0.2, metalness: 0.55 });
       headGroup.add(box(0.18, 0.12, 0.06, lensMat, -0.15, 0.04, 0.43));
@@ -394,11 +385,11 @@ function add3DAccessory(headGroup: THREE.Group, bodyPivot: THREE.Group, accessor
       break;
     }
     case 5: {
-      // Headphone
-      headGroup.add(cyl(0.14, 0.14, 0.09, darkMat, -0.45, 0.02, 0, 10));
-      headGroup.children[headGroup.children.length - 1].rotation.z = Math.PI / 2;
-      headGroup.add(cyl(0.14, 0.14, 0.09, darkMat, 0.45, 0.02, 0, 10));
-      headGroup.children[headGroup.children.length - 1].rotation.z = Math.PI / 2;
+      const l = cyl(0.14, 0.14, 0.09, darkMat, -0.45, 0.02, 0, 10);
+      l.rotation.z = Math.PI / 2;
+      const r = cyl(0.14, 0.14, 0.09, darkMat, 0.45, 0.02, 0, 10);
+      r.rotation.z = Math.PI / 2;
+      headGroup.add(l, r);
       const arch = new THREE.Mesh(
         new THREE.TorusGeometry(0.47, 0.04, 8, 16, Math.PI),
         mat('#4FB2A6'),
@@ -408,15 +399,13 @@ function add3DAccessory(headGroup: THREE.Group, bodyPivot: THREE.Group, accessor
       break;
     }
     case 6: {
-      // Corrente dourada
       const chain = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.03, 8, 16), goldMat);
       chain.rotation.x = Math.PI / 2 + 0.35;
-      chain.position.set(0, 1.0, 0.16);
-      bodyPivot.add(chain);
+      chain.position.set(0, 0.48, 0.16);
+      torsoGroup.add(chain);
       break;
     }
     case 7: {
-      // Coroa
       headGroup.add(cyl(0.24, 0.2, 0.18, goldMat, 0, 0.56, 0, 6));
       for (let i = 0; i < 5; i += 1) {
         const a = (i / 5) * Math.PI * 2;
@@ -425,29 +414,24 @@ function add3DAccessory(headGroup: THREE.Group, bodyPivot: THREE.Group, accessor
       break;
     }
     case 8: {
-      // Bucket hat
       headGroup.add(cyl(0.48, 0.62, 0.1, mat('#F2E6CE'), 0, 0.26, 0, 14));
       headGroup.add(cyl(0.42, 0.45, 0.28, mat('#4FB2A6'), 0, 0.4, 0, 14));
       break;
     }
     case 9: {
-      // Chapéu de festa
       headGroup.add(cone(0.18, 0.48, mat('#EE6C52'), 0, 0.64, 0, 10));
       headGroup.add(sphere(0.06, mat('#F4C94E'), 0, 0.9, 0, 8));
       break;
     }
     case 10: {
-      // Bandana
       headGroup.add(cyl(0.455, 0.455, 0.09, mat('#EE6C52'), 0, 0.22, 0, 14));
       break;
     }
     case 11: {
-      // Tapa-olho
       headGroup.add(box(0.16, 0.13, 0.05, darkMat, -0.145, 0.04, 0.42));
       break;
     }
     case 12: {
-      // Argolas
       const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.016, 6, 12), goldMat);
       r1.position.set(-0.46, -0.09, 0);
       const r2 = r1.clone();
@@ -456,18 +440,15 @@ function add3DAccessory(headGroup: THREE.Group, bodyPivot: THREE.Group, accessor
       break;
     }
     case 13: {
-      // Flor
       headGroup.add(sphere(0.09, mat('#EA7EA8'), 0.36, 0.28, 0.18, 8));
       headGroup.add(sphere(0.045, goldMat, 0.38, 0.29, 0.25, 8));
       break;
     }
     case 14: {
-      // Gravata borboleta
-      bodyPivot.add(box(0.24, 0.1, 0.08, mat('#EE6C52'), 0, 1.01, 0.28));
+      torsoGroup.add(box(0.24, 0.1, 0.08, mat('#EE6C52'), 0, 0.49, 0.28));
       break;
     }
     case 15: {
-      // Post-it ?
       headGroup.add(box(0.22, 0.22, 0.04, mat('#FFF39A'), 0, 0.25, 0.43));
       break;
     }
@@ -478,82 +459,73 @@ function add3DAccessory(headGroup: THREE.Group, bodyPivot: THREE.Group, accessor
 
 function applyConjuntoGear(
   conjuntoId: MarvelConjuntoId,
-  bodyPivot: THREE.Group,
+  torsoGroup: THREE.Group,
   headGroup: THREE.Group,
 ) {
   if (conjuntoId === 'doom') {
-    // Capuz e manto verde + máscara metálica completa
-    bodyPivot.add(box(0.76, 0.88, 0.14, mat('#164429'), 0, 0.72, -0.34));
+    torsoGroup.add(box(0.76, 0.88, 0.14, mat('#164429'), 0, 0.2, -0.34));
     headGroup.add(sphere(0.49, mat('#1F5C3A'), 0, 0.08, -0.08, 14));
     headGroup.add(box(0.56, 0.54, 0.28, mat('#B4C0CB', { metalness: 0.75, roughness: 0.25 }), 0, -0.02, 0.26));
-    // Olhos verdes brilhantes
     const glow = mat('#54FF8A', { emissive: '#22C55E', emissiveIntensity: 1.2 });
     headGroup.add(box(0.12, 0.055, 0.04, glow, -0.14, 0.05, 0.41));
     headGroup.add(box(0.12, 0.055, 0.04, glow, 0.14, 0.05, 0.41));
     return;
   }
   if (conjuntoId === 'thor-stormbreaker') {
-    // Capa vermelha + Stormbreaker nas costas
-    const cape = box(0.72, 0.85, 0.1, mat('#C9342E'), 0, 0.68, -0.33);
+    const cape = box(0.72, 0.85, 0.1, mat('#C9342E'), 0, 0.16, -0.33);
     cape.rotation.x = 0.12;
-    bodyPivot.add(cape);
-    const axeHandle = box(0.08, 0.95, 0.08, mat('#784F2D'), 0.22, 0.88, -0.36);
+    torsoGroup.add(cape);
+    const axeHandle = box(0.08, 0.95, 0.08, mat('#784F2D'), 0.22, 0.36, -0.36);
     axeHandle.rotation.z = -0.35;
-    bodyPivot.add(axeHandle);
-    const axeHead = box(0.42, 0.22, 0.12, mat('#C7D3DF', { metalness: 0.7 }), 0.36, 1.24, -0.36);
+    torsoGroup.add(axeHandle);
+    const axeHead = box(0.42, 0.22, 0.12, mat('#C7D3DF', { metalness: 0.7 }), 0.36, 0.72, -0.36);
     axeHead.rotation.z = -0.35;
-    bodyPivot.add(axeHead);
+    torsoGroup.add(axeHead);
     return;
   }
   if (conjuntoId === 'cap-mjolnir') {
-    // Escudo de Vibranium nas costas
-    const shield = cyl(0.42, 0.42, 0.08, mat('#C9342E', { metalness: 0.4 }), 0, 0.78, -0.34, 16);
+    const shield = cyl(0.42, 0.42, 0.08, mat('#C9342E', { metalness: 0.4 }), 0, 0.26, -0.34, 16);
     shield.rotation.x = Math.PI / 2;
-    bodyPivot.add(shield);
-    const ring = cyl(0.28, 0.28, 0.09, mat('#F2F0E8'), 0, 0.78, -0.34, 16);
+    const ring = cyl(0.28, 0.28, 0.09, mat('#F2F0E8'), 0, 0.26, -0.34, 16);
     ring.rotation.x = Math.PI / 2;
-    bodyPivot.add(ring);
-    const core = cyl(0.14, 0.14, 0.1, mat('#21559C'), 0, 0.78, -0.34, 12);
+    const core = cyl(0.14, 0.14, 0.1, mat('#21559C'), 0, 0.26, -0.34, 12);
     core.rotation.x = Math.PI / 2;
-    bodyPivot.add(core);
+    torsoGroup.add(shield, ring, core);
     return;
   }
   if (conjuntoId === 'cap-sam-wings') {
-    // Asas mecânicas abertas
-    const leftWing = box(0.95, 0.36, 0.08, mat('#EAECEF', { metalness: 0.3 }), -0.72, 0.92, -0.28);
+    const leftWing = box(0.95, 0.36, 0.08, mat('#EAECEF', { metalness: 0.3 }), -0.72, 0.4, -0.28);
     leftWing.rotation.z = 0.25;
     leftWing.rotation.y = 0.18;
-    const rightWing = box(0.95, 0.36, 0.08, mat('#EAECEF', { metalness: 0.3 }), 0.72, 0.92, -0.28);
+    const rightWing = box(0.95, 0.36, 0.08, mat('#EAECEF', { metalness: 0.3 }), 0.72, 0.4, -0.28);
     rightWing.rotation.z = -0.25;
     rightWing.rotation.y = -0.18;
-    bodyPivot.add(leftWing, rightWing);
-    bodyPivot.add(box(0.88, 0.12, 0.09, mat('#C9342E'), -0.7, 0.84, -0.27));
-    bodyPivot.children[bodyPivot.children.length - 1].rotation.z = 0.25;
-    bodyPivot.add(box(0.88, 0.12, 0.09, mat('#C9342E'), 0.7, 0.84, -0.27));
-    bodyPivot.children[bodyPivot.children.length - 1].rotation.z = -0.25;
-    // Visor vermelho
+    const lRed = box(0.88, 0.12, 0.09, mat('#C9342E'), -0.7, 0.32, -0.27);
+    lRed.rotation.z = 0.25;
+    const rRed = box(0.88, 0.12, 0.09, mat('#C9342E'), 0.7, 0.32, -0.27);
+    rRed.rotation.z = -0.25;
+    torsoGroup.add(leftWing, rightWing, lRed, rRed);
     headGroup.add(box(0.46, 0.11, 0.08, mat('#C9342E', { metalness: 0.5 }), 0, 0.04, 0.42));
     return;
   }
   if (conjuntoId === 'sentry') {
-    bodyPivot.add(box(0.74, 0.88, 0.1, mat('#1B202B'), 0, 0.7, -0.34));
-    bodyPivot.add(box(0.24, 0.14, 0.08, mat('#F2BE35', { emissive: '#F2BE35', emissiveIntensity: 0.35 }), 0, 0.65, 0.3));
+    torsoGroup.add(box(0.74, 0.88, 0.1, mat('#1B202B'), 0, 0.18, -0.34));
+    torsoGroup.add(box(0.24, 0.14, 0.08, mat('#F2BE35', { emissive: '#F2BE35', emissiveIntensity: 0.35 }), 0, 0.13, 0.3));
     return;
   }
   if (conjuntoId === 'fantastic-four') {
-    bodyPivot.add(cyl(0.2, 0.2, 0.08, mat('#F7F6F0'), 0, 0.78, 0.28, 12));
-    bodyPivot.children[bodyPivot.children.length - 1].rotation.x = Math.PI / 2;
+    const emblem = cyl(0.2, 0.2, 0.08, mat('#F7F6F0'), 0, 0.26, 0.28, 12);
+    emblem.rotation.x = Math.PI / 2;
+    torsoGroup.add(emblem);
     return;
   }
   if (conjuntoId === 'deadpool') {
-    // Katanas cruzadas nas costas
-    const k1 = box(0.07, 1.05, 0.05, mat('#24201D'), 0, 0.9, -0.34);
+    const k1 = box(0.07, 1.05, 0.05, mat('#24201D'), 0, 0.38, -0.34);
     k1.rotation.z = 0.65;
-    const k2 = box(0.07, 1.05, 0.05, mat('#24201D'), 0, 0.9, -0.34);
+    const k2 = box(0.07, 1.05, 0.05, mat('#24201D'), 0, 0.38, -0.34);
     k2.rotation.z = -0.65;
-    bodyPivot.add(k1, k2);
-    // Máscara vermelha com olhos brancos
-    headGroup.add(sphere(0.455, mat('#C9302C'), 0, 0.0, 0, 12));
+    torsoGroup.add(k1, k2);
+    headGroup.add(sphere(0.455, mat('#C9302C'), 0, 0, 0, 12));
     headGroup.add(box(0.18, 0.14, 0.05, mat('#1F1C1B'), -0.15, 0.04, 0.42));
     headGroup.add(box(0.18, 0.14, 0.05, mat('#1F1C1B'), 0.15, 0.04, 0.42));
     headGroup.add(box(0.1, 0.05, 0.06, mat('#FFFDF7'), -0.15, 0.04, 0.435));
@@ -561,9 +533,8 @@ function applyConjuntoGear(
     return;
   }
   if (conjuntoId === 'wanda') {
-    bodyPivot.add(box(0.7, 0.82, 0.09, mat('#58121D'), 0, 0.68, -0.33));
-    const tiara = box(0.48, 0.18, 0.08, mat('#D92B3A', { emissive: '#FF3B5C', emissiveIntensity: 0.45 }), 0, 0.28, 0.36);
-    headGroup.add(tiara);
+    torsoGroup.add(box(0.7, 0.82, 0.09, mat('#58121D'), 0, 0.16, -0.33));
+    headGroup.add(box(0.48, 0.18, 0.08, mat('#D92B3A', { emissive: '#FF3B5C', emissiveIntensity: 0.45 }), 0, 0.28, 0.36));
     return;
   }
   if (conjuntoId === 'spiderman') {
@@ -606,92 +577,185 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
   const shadowColor = conjuntoPalette?.shadow ?? presetOverride?.shadow ?? outfit.shadow;
 
   const root = new THREE.Group();
-  const bodyPivot = new THREE.Group();
-  root.add(bodyPivot);
 
-  // Sombra de contato + anel de identificação no chão (estilo Brawl Stars)
+  // Sombra de contato + anel Brawl Stars no chão
   const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.66, 20),
-    basicMat('#181412', 0.36, true),
+    new THREE.CircleGeometry(0.68, 22),
+    basicMat('#181412', 0.38, true),
   );
   shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.position.y = 0.025;
+  shadowDisc.position.y = 0.024;
   root.add(shadowDisc);
 
-  const ringColor = isLocal ? '#54AE76' : '#EE6C52';
+  const ringColor = isLocal ? '#34D399' : '#EE6C52';
   const baseRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.62, 0.78, 24),
-    basicMat(ringColor, isLocal ? 0.92 : 0.72, true),
+    new THREE.RingGeometry(0.64, 0.82, 26),
+    basicMat(ringColor, isLocal ? 0.94 : 0.72, true),
   );
   baseRing.rotation.x = -Math.PI / 2;
-  baseRing.position.y = 0.04;
+  baseRing.position.y = 0.036;
   root.add(baseRing);
 
-  // Efeito de dash no chão
+  // Anel + cones de vento do Dash
   const dashRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.35, 0.85, 20),
-    basicMat('#65AED8', 0, true),
+    new THREE.RingGeometry(0.38, 0.92, 22),
+    basicMat('#65AED8', 0.85, true, true),
   );
   dashRing.rotation.x = -Math.PI / 2;
   dashRing.position.y = 0.06;
   dashRing.visible = false;
   root.add(dashRing);
 
-  // Pernas articuladas (corrida)
+  const dashCones = new THREE.Group();
+  dashCones.visible = false;
+  const coneMat = basicMat('#7DD3FC', 0.65, true, true);
+  for (let i = -1; i <= 1; i += 1) {
+    const dc = cone(0.16, 0.85, coneMat, i * 0.28, 0.72 + Math.abs(i) * 0.14, -0.58, 7);
+    dc.rotation.x = -Math.PI / 2;
+    dashCones.add(dc);
+  }
+
+  // ======================================================
+  // PERNAS ARTICULADAS (2 segmentos com joelhos!) — giram na direção da corrida
+  // ======================================================
+  const legsPivot = new THREE.Group();
+  root.add(legsPivot);
+
   const pantsMat = mat(shadowColor, { roughness: 0.75 });
-  const shoeMat = mat(INK, { roughness: 0.6 });
-  const leftLeg = cyl(0.145, 0.13, 0.44, pantsMat, -0.17, 0.28, 0, 10);
-  const leftShoe = box(0.24, 0.13, 0.32, shoeMat, 0, -0.2, 0.06);
-  leftLeg.add(leftShoe);
-  const rightLeg = cyl(0.145, 0.13, 0.44, pantsMat, 0.17, 0.28, 0, 10);
-  const rightShoe = box(0.24, 0.13, 0.32, shoeMat, 0, -0.2, 0.06);
-  rightLeg.add(rightShoe);
-  bodyPivot.add(leftLeg, rightLeg);
+  const shoeMat = mat(INK, { roughness: 0.55 });
+  const soleMat = mat('#FFFDF7', { roughness: 0.45 });
 
-  // Torso estilo chibi
-  const torsoMat = mat(primaryColor, { roughness: 0.62 });
-  const trimMat = mat(secondaryColor, { roughness: 0.58 });
-  const torso = cyl(0.32, 0.36, 0.62, torsoMat, 0, 0.72, 0, 14);
-  bodyPivot.add(torso);
-  // Detalhe frontal (camiseta/jaqueta/cinto)
-  bodyPivot.add(box(0.26, 0.5, 0.1, trimMat, 0, 0.74, 0.29));
-  bodyPivot.add(cyl(0.365, 0.365, 0.1, mat(INK, { roughness: 0.6 }), 0, 0.47, 0, 14));
+  const buildLeg = (sideX: number) => {
+    const hip = new THREE.Group();
+    hip.position.set(sideX, 0.52, 0);
+    // Coxa
+    hip.add(cyl(0.145, 0.13, 0.24, pantsMat, 0, -0.11, 0, 10));
+    // Joelho / Canela + Tênis com sola clara
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.22, 0);
+    knee.add(cyl(0.125, 0.115, 0.22, pantsMat, 0, -0.11, 0, 10));
+    knee.add(box(0.25, 0.11, 0.34, shoeMat, 0, -0.23, 0.06));
+    knee.add(box(0.26, 0.04, 0.35, soleMat, 0, -0.28, 0.06));
+    hip.add(knee);
+    return { hip, knee };
+  };
 
-  // Braço esquerdo
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.42, 0.9, 0);
-  leftArm.add(cyl(0.115, 0.1, 0.42, torsoMat, 0, -0.14, 0, 10));
-  leftArm.add(sphere(0.11, mat(skinColor), 0, -0.36, 0, 10));
-  bodyPivot.add(leftArm);
+  const leftLegBuilt = buildLeg(-0.17);
+  const rightLegBuilt = buildLeg(0.17);
+  const leftHip = leftLegBuilt.hip;
+  const leftKnee = leftLegBuilt.knee;
+  const rightHip = rightLegBuilt.hip;
+  const rightKnee = rightLegBuilt.knee;
+  legsPivot.add(leftHip, rightHip, dashCones);
 
-  // Braço direito + Pistola 3D + Mira Laser
+  // ======================================================
+  // PARTE SUPERIOR (Tronco + Cabeça + Braços + Arma) — gira para aimAngle
+  // ======================================================
+  const upperBodyPivot = new THREE.Group();
+  upperBodyPivot.position.y = 0.52;
+  root.add(upperBodyPivot);
+
+  const torsoGroup = new THREE.Group();
+  upperBodyPivot.add(torsoGroup);
+
+  const torsoMat = mat(primaryColor, { roughness: 0.58 });
+  const trimMat = mat(secondaryColor, { roughness: 0.55 });
+  const skinMat = mat(skinColor, { roughness: 0.62 });
+
+  const flashMaterials: THREE.MeshStandardMaterial[] = [torsoMat, trimMat, pantsMat, skinMat];
+
+  // Torso estilo Brawl Stars (chibi robusto com cinto/mochila traseira sutil)
+  torsoGroup.add(cyl(0.32, 0.36, 0.6, torsoMat, 0, 0.24, 0, 14));
+  torsoGroup.add(box(0.26, 0.48, 0.1, trimMat, 0, 0.26, 0.29));
+  torsoGroup.add(cyl(0.368, 0.368, 0.1, mat(INK, { roughness: 0.55 }), 0, -0.02, 0, 14));
+  torsoGroup.add(box(0.14, 0.09, 0.06, mat('#F4C94E', { metalness: 0.6 }), 0, -0.02, 0.37));
+
+  // Braço esquerdo articulado (2 segmentos: ombro + cotovelo)
+  const leftShoulder = new THREE.Group();
+  leftShoulder.position.set(-0.42, 0.42, 0);
+  leftShoulder.add(cyl(0.115, 0.1, 0.22, torsoMat, 0, -0.09, 0, 10));
+  const leftElbow = new THREE.Group();
+  leftElbow.position.set(0, -0.19, 0);
+  leftElbow.add(cyl(0.098, 0.09, 0.2, torsoMat, 0, -0.08, 0, 10));
+  leftElbow.add(sphere(0.11, skinMat, 0, -0.2, 0, 10));
+  leftShoulder.add(leftElbow);
+  torsoGroup.add(leftShoulder);
+
+  // Braço direito + Pistola Tática "Rush-9" detalhada
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.42, 0.88, 0.04);
-  // Aponta sempre para frente (+Z) segurando a pistola
-  rightArm.add(cyl(0.115, 0.1, 0.38, torsoMat, 0, 0, 0.18, 10));
-  rightArm.children[0].rotation.x = Math.PI / 2;
-  rightArm.add(sphere(0.11, mat(skinColor), 0, 0, 0.36, 10));
+  rightArm.position.set(0.41, 0.4, 0.04);
+  const sleeve = cyl(0.115, 0.1, 0.36, torsoMat, 0, 0, 0.17, 10);
+  sleeve.rotation.x = Math.PI / 2;
+  rightArm.add(sleeve);
+  rightArm.add(sphere(0.108, skinMat, 0, 0, 0.35, 10));
 
-  // Pistola 3D estilizada
   const gunGroup = new THREE.Group();
-  gunGroup.position.set(0, 0.02, 0.44);
-  const gunMetal = mat('#2F343A', { roughness: 0.35, metalness: 0.65 });
-  const gunAccent = mat(isLocal ? '#4FB2A6' : '#EE6C52', { roughness: 0.4, metalness: 0.2 });
-  gunGroup.add(box(0.12, 0.14, 0.38, gunMetal, 0, 0.06, 0.16)); // ferrolho
-  gunGroup.add(box(0.1, 0.18, 0.12, gunAccent, 0, -0.07, 0.04)); // empunhadura
-  gunGroup.add(cyl(0.036, 0.036, 0.16, mat('#1B1D20', { metalness: 0.8 }), 0, 0.07, 0.36, 8));
-  gunGroup.children[gunGroup.children.length - 1].rotation.x = Math.PI / 2;
+  gunGroup.position.set(0, 0.02, 0.43);
+
+  const gunFrameMat = mat('#2B3038', { roughness: 0.38, metalness: 0.6 });
+  const gunSlideMat = mat('#4B5563', { roughness: 0.28, metalness: 0.78 });
+  const gunAccentMat = mat(isLocal ? '#34D399' : '#EE6C52', { roughness: 0.42, metalness: 0.25 });
+  const sightNeonMat = mat('#F4C94E', { emissive: '#F4B949', emissiveIntensity: 0.8 });
+
+  // Armação inferior + guarda-mato
+  gunGroup.add(box(0.12, 0.075, 0.38, gunFrameMat, 0, 0.015, 0.17));
+  gunGroup.add(box(0.065, 0.065, 0.13, gunFrameMat, 0, -0.035, 0.14));
+  // Empunhadura estilizada
+  const grip = box(0.105, 0.19, 0.125, gunAccentMat, 0, -0.075, 0.03);
+  grip.rotation.x = 0.18;
+  gunGroup.add(grip);
+
+  // Carregador removível (anima na recarga!)
+  const gunMag = box(0.08, 0.16, 0.095, mat('#F4C94E', { metalness: 0.55 }), 0, -0.1, 0.025);
+  gunMag.rotation.x = 0.18;
+  gunGroup.add(gunMag);
+
+  // Ferrolho chanfrado (anima blowback ao atirar!)
+  const gunSlide = box(0.132, 0.095, 0.42, gunSlideMat, 0, 0.085, 0.18);
+  gunSlide.add(box(0.04, 0.032, 0.035, sightNeonMat, 0, 0.056, 0.17)); // massa de mira neon
+  gunSlide.add(box(0.07, 0.032, 0.03, sightNeonMat, 0, 0.056, -0.16)); // alça de mira
+  gunGroup.add(gunSlide);
+
+  // Cano com freio de boca + módulo laser sob o cano
+  const barrel = cyl(0.042, 0.042, 0.15, mat('#1B1D20', { metalness: 0.85 }), 0, 0.07, 0.41, 10);
+  barrel.rotation.x = Math.PI / 2;
+  gunGroup.add(barrel);
+  gunGroup.add(box(0.075, 0.06, 0.15, mat('#1E242B', { metalness: 0.6 }), 0, -0.02, 0.3));
+  gunGroup.add(sphere(0.03, mat('#FF3B47', { emissive: '#FF2A36', emissiveIntensity: 1.3 }), 0, -0.02, 0.38, 8));
+
+  // Muzzle Flash 3D estrelado aditivo (aparece 65ms no disparo)
+  const muzzleFlashGroup = new THREE.Group();
+  muzzleFlashGroup.position.set(0, 0.07, 0.52);
+  muzzleFlashGroup.visible = false;
+  const mfMat = basicMat('#FFE57F', 0.95, true, true);
+  const mfCoreMat = basicMat('#FFFDF7', 1.0, true, true);
+  const mfBlade1 = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.18), mfMat);
+  const mfBlade2 = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.55), mfMat);
+  const mfSpire = cone(0.14, 0.48, mfMat, 0, 0, 0.2, 6);
+  mfSpire.rotation.x = Math.PI / 2;
+  const mfCore = sphere(0.11, mfCoreMat, 0, 0, 0.05, 8);
+  muzzleFlashGroup.add(mfBlade1, mfBlade2, mfSpire, mfCore);
+  gunGroup.add(muzzleFlashGroup);
+
   rightArm.add(gunGroup);
-  bodyPivot.add(rightArm);
+  torsoGroup.add(rightArm);
+
+  // Kit Médico 3D nas mãos (visível enquanto healing === true)
+  const handMedkit = new THREE.Group();
+  handMedkit.position.set(0, 0.34, 0.48);
+  handMedkit.visible = false;
+  handMedkit.add(box(0.46, 0.32, 0.24, mat('#FFFDF7', { roughness: 0.35 }), 0, 0, 0));
+  const medCrossMat = mat('#10B981', { emissive: '#10B981', emissiveIntensity: 0.6 });
+  handMedkit.add(box(0.24, 0.08, 0.26, medCrossMat, 0, 0, 0));
+  handMedkit.add(box(0.08, 0.24, 0.26, medCrossMat, 0, 0, 0));
+  torsoGroup.add(handMedkit);
 
   // Cabeça chibi
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.44, 0);
-  bodyPivot.add(headGroup);
+  headGroup.position.set(0, 0.92, 0);
+  torsoGroup.add(headGroup);
 
-  const skinMat = mat(skinColor, { roughness: 0.62 });
   if (presetOverride?.mascot === 'capybara') {
-    // Cabeça especial de Capivara 3D
     headGroup.add(sphere(0.45, skinMat, 0, 0, -0.02, 14));
     headGroup.add(box(0.42, 0.26, 0.34, mat('#7A5233'), 0, -0.08, 0.34));
     headGroup.add(sphere(0.06, mat(INK), -0.08, -0.02, 0.51, 8));
@@ -706,7 +770,7 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
     headGroup.add(sphere(0.11, skinMat, 0.42, -0.01, -0.02, 8));
 
     if (cfg.conjuntoId) {
-      applyConjuntoGear(cfg.conjuntoId, bodyPivot, headGroup);
+      applyConjuntoGear(cfg.conjuntoId, torsoGroup, headGroup);
       if (cfg.conjuntoId !== 'doom' && cfg.conjuntoId !== 'deadpool' && cfg.conjuntoId !== 'spiderman') {
         add3DFace(headGroup, cfg, skinColor, hairColor);
         add3DHair(headGroup, cfg.hairIdx, hairColor, hair.shade);
@@ -715,44 +779,59 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
       add3DFace(headGroup, cfg, skinColor, hairColor);
       add3DHair(headGroup, cfg.hairIdx, hairColor, hair.shade);
       if (presetOverride?.mascot === 'crown') {
-        add3DAccessory(headGroup, bodyPivot, 7);
+        add3DAccessory(headGroup, torsoGroup, 7);
       } else if (presetOverride?.mascot === 'detective') {
         headGroup.add(cyl(0.46, 0.56, 0.08, mat('#4A3A2B'), 0, 0.28, 0, 12));
         headGroup.add(cyl(0.38, 0.42, 0.26, mat('#6E553D'), 0, 0.42, 0, 12));
       } else {
-        add3DAccessory(headGroup, bodyPivot, cfg.accessoryIdx);
+        add3DAccessory(headGroup, torsoGroup, cfg.accessoryIdx);
       }
     }
   }
 
-  // Mira Laser 3D (sai do cano da pistola na direção da mira até colidir em parede ou inimigo)
+  // Mira Laser 3D Dupla (núcleo sólido + halo aditivo + retícula no impacto)
   const laserGroup = new THREE.Group();
-  const muzzleLocalOffset = new THREE.Vector3(0.42, 0.96, 0.86);
-  laserGroup.position.copy(muzzleLocalOffset);
-  const laserColor = isLocal ? '#FF3B47' : '#FF7A6B';
-  const laserBeamGeo = new THREE.CylinderGeometry(0.032, 0.032, 1, 6);
-  laserBeamGeo.rotateX(Math.PI / 2);
-  laserBeamGeo.translate(0, 0, 0.5);
-  const laserBeam = new THREE.Mesh(
-    laserBeamGeo,
-    basicMat(laserColor, isLocal ? 0.82 : 0.42, true),
+  laserGroup.position.set(0.41, 0.49, 0.92);
+
+  const coreGeo = new THREE.CylinderGeometry(0.022, 0.022, 1, 6);
+  coreGeo.rotateX(Math.PI / 2);
+  coreGeo.translate(0, 0, 0.5);
+  const laserCore = new THREE.Mesh(
+    coreGeo,
+    basicMat(isLocal ? '#FF4D58' : '#FF8272', isLocal ? 0.92 : 0.48, true),
   );
+
+  const glowGeo = new THREE.CylinderGeometry(0.068, 0.068, 1, 6);
+  glowGeo.rotateX(Math.PI / 2);
+  glowGeo.translate(0, 0, 0.5);
+  const laserGlow = new THREE.Mesh(
+    glowGeo,
+    basicMat(isLocal ? '#FF2A38' : '#FF6B52', isLocal ? 0.34 : 0.16, true, true),
+  );
+
   const laserDot = new THREE.Mesh(
     new THREE.SphereGeometry(isLocal ? 0.14 : 0.1, 8, 8),
-    basicMat(laserColor, isLocal ? 0.95 : 0.65, true),
+    basicMat('#FFE066', isLocal ? 0.96 : 0.7, true, true),
   );
-  laserGroup.add(laserBeam, laserDot);
-  root.add(laserGroup);
 
-  // Efeito visual de Kit Médico (cruz verde flutuante + anel pulsante quando parado curando)
+  const laserReticle = new THREE.Mesh(
+    new THREE.RingGeometry(0.18, 0.28, 18),
+    basicMat('#FF3B47', 0.85, true, true),
+  );
+  laserReticle.rotation.x = -Math.PI / 2;
+
+  laserGroup.add(laserGlow, laserCore, laserDot, laserReticle);
+  upperBodyPivot.add(laserGroup);
+
+  // Efeito visual de Kit Médico (cruz verde flutuante + anel pulsante no chão)
   const healGroup = new THREE.Group();
   healGroup.visible = false;
   const greenHealMat = mat('#34D399', { emissive: '#10B981', emissiveIntensity: 0.9 });
-  healGroup.add(box(0.42, 0.14, 0.12, greenHealMat, 0, 2.25, 0));
-  healGroup.add(box(0.14, 0.42, 0.12, greenHealMat, 0, 2.25, 0));
+  healGroup.add(box(0.42, 0.14, 0.12, greenHealMat, 0, 2.35, 0));
+  healGroup.add(box(0.14, 0.42, 0.12, greenHealMat, 0, 2.35, 0));
   const healRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.75, 0.98, 24),
-    basicMat('#34D399', 0.82, true),
+    new THREE.RingGeometry(0.75, 1.0, 24),
+    basicMat('#34D399', 0.82, true, true),
   );
   healRing.rotation.x = -Math.PI / 2;
   healRing.position.y = 0.09;
@@ -761,26 +840,57 @@ export function createAvatar3DRig(avatarRaw: string, isLocal: boolean): Avatar3D
 
   return {
     root,
-    bodyPivot,
+    legsPivot,
+    upperBodyPivot,
+    torsoGroup,
     headGroup,
-    leftLeg,
-    rightLeg,
-    leftArm,
+    leftHip,
+    leftKnee,
+    rightHip,
+    rightKnee,
+    leftShoulder,
+    leftElbow,
     rightArm,
+    gunGroup,
+    gunSlide,
+    gunMag,
+    muzzleFlashGroup,
+    handMedkit,
     laserGroup,
-    laserBeam,
+    laserCore,
+    laserGlow,
     laserDot,
-    muzzleLocalOffset,
+    laserReticle,
     dashRing,
+    dashCones,
     healGroup,
     healRing,
     baseRing,
+    flashMaterials,
     animPhase: Math.random() * Math.PI * 2,
+    prevCycleHalf: 0,
+    runBlend: 0,
     currentX: 0,
     currentZ: 0,
-    currentAngle: 0,
+    currentAimAngle: 0,
+    currentLegsAngle: 0,
+    recoilTimer: 0,
+    muzzleFlashTimer: 0,
+    hitFlashTimer: 0,
+    prevHp: 200,
     initialized: false,
   };
+}
+
+export function triggerShotFeedback(rig: Avatar3DRig): void {
+  rig.recoilTimer = 0.14;
+  rig.muzzleFlashTimer = 0.068;
+  rig.muzzleFlashGroup.visible = true;
+  rig.muzzleFlashGroup.rotation.z = Math.random() * Math.PI;
+}
+
+export function triggerHitFlash(rig: Avatar3DRig): void {
+  rig.hitFlashTimer = 0.13;
 }
 
 function lerpAngle(current: number, target: number, alpha: number): number {
@@ -788,6 +898,12 @@ function lerpAngle(current: number, target: number, alpha: number): number {
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
   return current + diff * alpha;
+}
+
+export interface AvatarUpdateResult {
+  footstep: boolean;
+  footX: number;
+  footZ: number;
 }
 
 export function updateAvatar3DRig(
@@ -799,80 +915,215 @@ export function updateAvatar3DRig(
     vz: number;
     aimAngle: number;
     laserDistance: number;
+    laserHitsEnemy: boolean;
     isAiming: boolean;
+    reloading: boolean;
+    reloadProgress: number;
     dashing: boolean;
     healing: boolean;
+    hp: number;
     alive: boolean;
     isLocal: boolean;
+    skipPositionLerp?: boolean;
     dt: number;
     timeSec: number;
   },
-) {
+): AvatarUpdateResult {
+  const result: AvatarUpdateResult = { footstep: false, footX: opts.x, footZ: opts.z };
   rig.root.visible = opts.alive;
-  if (!opts.alive) return;
+  if (!opts.alive) return result;
 
-  const smooth = rig.initialized ? Math.min(1, opts.dt * 18) : 1;
-  rig.currentX += (opts.x - rig.currentX) * smooth;
-  rig.currentZ += (opts.z - rig.currentZ) * smooth;
-  rig.currentAngle = lerpAngle(rig.currentAngle, opts.aimAngle, rig.initialized ? Math.min(1, opts.dt * 22) : 1);
-  rig.initialized = true;
+  if (opts.hp < rig.prevHp - 0.5) {
+    triggerHitFlash(rig);
+  }
+  rig.prevHp = opts.hp;
 
-  rig.root.position.set(rig.currentX, 0, rig.currentZ);
-  // Local +Z aponta para (cos(aimAngle), 0, sin(aimAngle))
-  rig.root.rotation.y = Math.PI / 2 - rig.currentAngle;
-
-  // Animação de corrida (sem pulo, sem agachar)
-  const speed = Math.hypot(opts.vx, opts.vz);
-  if (opts.healing) {
-    rig.leftLeg.rotation.x = 0;
-    rig.rightLeg.rotation.x = 0;
-    rig.leftArm.rotation.x = -0.9;
-    rig.rightArm.rotation.x = -0.4;
-    rig.bodyPivot.position.y = Math.sin(opts.timeSec * 6) * 0.03;
-    rig.bodyPivot.rotation.x = 0;
-  } else if (opts.dashing) {
-    rig.bodyPivot.rotation.x = 0.28;
-    rig.bodyPivot.position.y = 0.08;
-    rig.leftLeg.rotation.x = -0.7;
-    rig.rightLeg.rotation.x = 0.7;
-    rig.leftArm.rotation.x = 0.8;
-    rig.rightArm.rotation.x = 0;
-  } else if (speed > 0.35) {
-    rig.animPhase += opts.dt * 14.5;
-    const swing = Math.sin(rig.animPhase) * 0.72;
-    rig.leftLeg.rotation.x = swing;
-    rig.rightLeg.rotation.x = -swing;
-    rig.leftArm.rotation.x = -swing * 0.75;
-    rig.rightArm.rotation.x = 0;
-    rig.bodyPivot.position.y = Math.abs(Math.sin(rig.animPhase)) * 0.09;
-    rig.bodyPivot.rotation.x = 0.08;
+  // Interpolação independente de framerate
+  if (!rig.initialized || opts.skipPositionLerp) {
+    rig.currentX = opts.x;
+    rig.currentZ = opts.z;
   } else {
-    rig.animPhase += opts.dt * 2.8;
-    rig.leftLeg.rotation.x *= 0.75;
-    rig.rightLeg.rotation.x *= 0.75;
-    rig.leftArm.rotation.x *= 0.75;
-    rig.rightArm.rotation.x = 0;
-    rig.bodyPivot.position.y = Math.sin(rig.animPhase) * 0.025;
-    rig.bodyPivot.rotation.x = 0;
+    const posAlpha = 1 - Math.exp(-16 * opts.dt);
+    rig.currentX += (opts.x - rig.currentX) * posAlpha;
+    rig.currentZ += (opts.z - rig.currentZ) * posAlpha;
   }
 
-  // Mira Laser 3D
+  const aimAlpha = rig.initialized ? 1 - Math.exp(-22 * opts.dt) : 1;
+  rig.currentAimAngle = lerpAngle(rig.currentAimAngle, opts.aimAngle, aimAlpha);
+
+  const speed = Math.hypot(opts.vx, opts.vz);
+  const moveAngleTarget = speed > 0.45 ? Math.atan2(opts.vz, opts.vx) : rig.currentAimAngle;
+  const legAlpha = rig.initialized ? 1 - Math.exp(-14 * opts.dt) : 1;
+  const prevLegsAngle = rig.currentLegsAngle;
+  rig.currentLegsAngle = lerpAngle(rig.currentLegsAngle, moveAngleTarget, legAlpha);
+
+  let turnRate = rig.currentLegsAngle - prevLegsAngle;
+  while (turnRate > Math.PI) turnRate -= Math.PI * 2;
+  while (turnRate < -Math.PI) turnRate += Math.PI * 2;
+
+  rig.initialized = true;
+  rig.root.position.set(rig.currentX, 0, rig.currentZ);
+
+  // Separação pernas (direção da corrida) vs tronco superior (direção da mira laser)
+  rig.legsPivot.rotation.y = Math.PI / 2 - rig.currentLegsAngle;
+  rig.upperBodyPivot.rotation.y = Math.PI / 2 - rig.currentAimAngle;
+
+  // Blending suave corrida vs idle (inércia orgânica)
+  const targetBlend = !opts.healing && !opts.dashing && speed > 0.4 ? Math.min(1, speed / 6.2) : 0;
+  rig.runBlend += (targetBlend - rig.runBlend) * (1 - Math.exp(-15 * opts.dt));
+
+  if (opts.healing) {
+    // Postura concentrada usando Kit Médico nas mãos
+    rig.leftHip.rotation.x = -0.35;
+    rig.leftKnee.rotation.x = 0.55;
+    rig.rightHip.rotation.x = -0.35;
+    rig.rightKnee.rotation.x = 0.55;
+    rig.leftShoulder.rotation.set(-0.95, 0, 0.32);
+    rig.leftElbow.rotation.x = -0.45;
+    rig.rightArm.rotation.set(0.35, -0.32, 0);
+    rig.gunGroup.visible = false;
+    rig.handMedkit.visible = true;
+    rig.upperBodyPivot.position.y = 0.44 + Math.sin(opts.timeSec * 7) * 0.025;
+    rig.torsoGroup.rotation.set(0.14, 0, 0);
+    rig.root.scale.set(1, 1, 1);
+  } else if (opts.dashing) {
+    // Pose aerodinâmica de Dash com squash-and-stretch
+    rig.gunGroup.visible = true;
+    rig.handMedkit.visible = false;
+    rig.leftHip.rotation.x = -0.82;
+    rig.leftKnee.rotation.x = 0.72;
+    rig.rightHip.rotation.x = 0.72;
+    rig.rightKnee.rotation.x = 0.28;
+    rig.leftShoulder.rotation.set(0.85, 0, -0.18);
+    rig.leftElbow.rotation.x = -0.5;
+    rig.rightArm.rotation.set(0, 0, 0);
+    rig.upperBodyPivot.position.y = 0.58;
+    rig.torsoGroup.rotation.set(0.32, 0, 0);
+    rig.root.scale.set(0.92, 0.94, 1.15);
+  } else {
+    rig.gunGroup.visible = true;
+    rig.handMedkit.visible = false;
+    rig.root.scale.set(1, 1, 1);
+
+    const b = rig.runBlend;
+    if (b > 0.04) {
+      rig.animPhase += opts.dt * (12.5 + b * 3.5);
+      // Detecta passo a cada meio-ciclo para spawnar poeira nos pés
+      const cycleHalf = Math.floor(rig.animPhase / Math.PI);
+      if (cycleHalf !== rig.prevCycleHalf) {
+        rig.prevCycleHalf = cycleHalf;
+        if (b > 0.5) {
+          result.footstep = true;
+          result.footX = rig.currentX;
+          result.footZ = rig.currentZ;
+        }
+      }
+    } else {
+      rig.animPhase += opts.dt * 2.6;
+    }
+
+    const swing = Math.sin(rig.animPhase);
+    const hipSwing = swing * 0.85 * b;
+    rig.leftHip.rotation.x = hipSwing;
+    rig.rightHip.rotation.x = -hipSwing;
+
+    // Flexão natural do joelho (só dobra para trás quando a perna balança para trás/sobe)
+    rig.leftKnee.rotation.x = Math.max(0.05, -swing * 0.95) * b;
+    rig.rightKnee.rotation.x = Math.max(0.05, swing * 0.95) * b;
+
+    // Braço esquerdo em contra-fase às pernas
+    rig.leftShoulder.rotation.set(-swing * 0.78 * b - 0.1 * (1 - b), 0, -0.14);
+    rig.leftElbow.rotation.x = (-0.58 - Math.max(0, swing) * 0.4) * b - 0.22 * (1 - b);
+
+    // Quique vertical do quadril (2x frequência) + balanço lateral + contra-rotação do tronco + lean em curva
+    const bobRun = Math.abs(Math.sin(rig.animPhase)) * 0.11 * b;
+    const bobIdle = Math.sin(opts.timeSec * 3.2) * 0.024 * (1 - b);
+    rig.upperBodyPivot.position.y = 0.52 + bobRun + bobIdle;
+
+    const bankRoll = Math.max(-0.2, Math.min(0.2, turnRate * 1.4));
+    rig.torsoGroup.rotation.set(0.11 * b, swing * 0.15 * b, bankRoll);
+    rig.torsoGroup.position.x = Math.cos(rig.animPhase) * 0.04 * b;
+  }
+
+  // Animação de Tiro (coice no braço + blowback do ferrolho + muzzle flash 68ms)
+  if (rig.recoilTimer > 0) {
+    rig.recoilTimer = Math.max(0, rig.recoilTimer - opts.dt);
+    const k = rig.recoilTimer / 0.14;
+    rig.rightArm.rotation.x = -0.34 * k;
+    rig.rightArm.position.z = 0.04 - 0.09 * k;
+    rig.gunSlide.position.z = 0.18 - 0.095 * k;
+  } else {
+    if (!opts.healing) {
+      rig.rightArm.rotation.x = 0;
+      rig.rightArm.position.z = 0.04;
+    }
+    rig.gunSlide.position.z = 0.18;
+  }
+
+  if (rig.muzzleFlashTimer > 0) {
+    rig.muzzleFlashTimer = Math.max(0, rig.muzzleFlashTimer - opts.dt);
+    const mfRatio = rig.muzzleFlashTimer / 0.068;
+    rig.muzzleFlashGroup.visible = true;
+    rig.muzzleFlashGroup.scale.setScalar(0.65 + mfRatio * 0.75);
+  } else {
+    rig.muzzleFlashGroup.visible = false;
+  }
+
+  // Animação de Recarga (pistola inclina para cima e carregador sai e encaixa)
+  if (opts.reloading && !opts.healing) {
+    const rp = opts.reloadProgress;
+    const tilt = Math.sin(rp * Math.PI);
+    rig.rightArm.rotation.z = 0.55 * tilt;
+    rig.gunGroup.rotation.x = -0.55 * tilt;
+    // Fase 0..0.45 carregador desce; 0.45..1.0 carregador sobe de volta
+    const drop = rp < 0.45 ? rp / 0.45 : Math.max(0, 1 - (rp - 0.45) / 0.45);
+    rig.gunMag.position.y = -0.1 - 0.24 * drop;
+  } else {
+    rig.rightArm.rotation.z = 0;
+    rig.gunGroup.rotation.x = 0;
+    rig.gunMag.position.y = -0.1;
+  }
+
+  // Hit Flash (pisca emissivo ao tomar dano)
+  if (rig.hitFlashTimer > 0) {
+    rig.hitFlashTimer = Math.max(0, rig.hitFlashTimer - opts.dt);
+    const intensity = (rig.hitFlashTimer / 0.13) * 0.85;
+    for (const m of rig.flashMaterials) {
+      m.emissive.set('#FF6B52');
+      m.emissiveIntensity = intensity;
+    }
+  } else if (rig.flashMaterials[0]?.emissiveIntensity > 0) {
+    for (const m of rig.flashMaterials) {
+      m.emissiveIntensity = 0;
+    }
+  }
+
+  // Mira Laser Dupla + Retícula de Alvo
   const showLaser = !opts.healing && (opts.isLocal || opts.isAiming);
   rig.laserGroup.visible = showLaser;
   if (showLaser) {
-    const beamLen = Math.max(0.25, opts.laserDistance - 0.82);
-    rig.laserBeam.scale.set(opts.isAiming ? 1.55 : 0.9, opts.isAiming ? 1.55 : 0.9, beamLen);
+    const beamLen = Math.max(0.25, opts.laserDistance - 0.9);
+    const thickness = opts.isAiming ? 1.55 : 0.92;
+    rig.laserCore.scale.set(thickness, thickness, beamLen);
+    rig.laserGlow.scale.set(thickness * 1.15, thickness * 1.15, beamLen);
     rig.laserDot.position.set(0, 0, beamLen);
-    const pulse = 0.9 + Math.sin(opts.timeSec * 16) * 0.25;
-    rig.laserDot.scale.setScalar(opts.isAiming ? pulse * 1.25 : pulse);
+    rig.laserReticle.position.set(0, -0.44, beamLen);
+    rig.laserReticle.rotation.z = opts.timeSec * 3.5;
+
+    const lockedColor = opts.laserHitsEnemy ? '#FACC15' : opts.isLocal ? '#FF3B47' : '#FF7A6B';
+    (rig.laserCore.material as THREE.MeshBasicMaterial).color.set(lockedColor);
+    (rig.laserReticle.material as THREE.MeshBasicMaterial).color.set(lockedColor);
+
+    const pulse = 0.88 + Math.sin(opts.timeSec * 16) * 0.24;
+    rig.laserDot.scale.setScalar((opts.isAiming ? 1.25 : 0.95) * pulse);
+    rig.laserReticle.scale.setScalar(opts.laserHitsEnemy ? 1.35 * pulse : 0.92);
   }
 
   // FX Dash
   rig.dashRing.visible = opts.dashing;
+  rig.dashCones.visible = opts.dashing;
   if (opts.dashing) {
-    const s = 1.0 + Math.sin(opts.timeSec * 40) * 0.22;
-    rig.dashRing.scale.setScalar(s);
-    (rig.dashRing.material as THREE.MeshBasicMaterial).opacity = 0.72;
+    rig.dashRing.scale.setScalar(1.0 + Math.sin(opts.timeSec * 36) * 0.22);
   }
 
   // FX Kit Médico
@@ -880,7 +1131,8 @@ export function updateAvatar3DRig(
   if (opts.healing) {
     rig.healGroup.children[0].rotation.y = opts.timeSec * 3.5;
     rig.healGroup.children[1].rotation.y = opts.timeSec * 3.5;
-    const pulse = 0.95 + Math.sin(opts.timeSec * 8) * 0.14;
-    rig.healRing.scale.setScalar(pulse);
+    rig.healRing.scale.setScalar(0.95 + Math.sin(opts.timeSec * 8) * 0.14);
   }
+
+  return result;
 }

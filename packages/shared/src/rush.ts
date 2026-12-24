@@ -45,7 +45,7 @@ export const RUSH_MEDKIT_HEAL_DURATION_MS = 1800;
 export const RUSH_MEDKIT_RESPAWN_MS = 14000;
 
 export const RUSH_COUNTDOWN_MS = 3000;
-export const RUSH_TICK_MS = 50; // 20 Hz servidor autoritativo
+export const RUSH_TICK_MS = 33; // ~30 Hz servidor autoritativo para fluidez alta
 export const RUSH_INITIAL_ZONE_RADIUS = 25.5; // sqrt(18^2 + 18^2) ≈ 25.46
 export const RUSH_ZONE_GRACE_SECONDS = 12;
 

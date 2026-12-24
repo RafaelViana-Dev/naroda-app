@@ -474,6 +474,7 @@ export class RushEngine {
             playerId: p.playerId,
             x: p.x,
             z: p.z,
+            amount: RUSH_MEDKIT_HEAL_AMOUNT,
           });
         }
       }
@@ -632,6 +633,7 @@ export class RushEngine {
           targetPlayerId: hitTarget.playerId,
           x: hitX,
           z: hitZ,
+          amount: RUSH_BULLET_DAMAGE,
         });
 
         if (hitTarget.hp <= 0) {
@@ -643,6 +645,13 @@ export class RushEngine {
       }
 
       if (wallHit.hitObstacle) {
+        this.pushEvent(state, {
+          kind: 'WALL_HIT',
+          playerId: b.ownerId,
+          x: wallHit.endX,
+          z: wallHit.endZ,
+          angle: b.angle,
+        });
         continue;
       }
 

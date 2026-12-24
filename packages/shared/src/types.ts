@@ -291,7 +291,14 @@ export interface RushMedkitSnapshot {
   z: number;
 }
 
-export type RushEventKind = 'SHOOT' | 'HIT' | 'DASH' | 'HEAL' | 'PICKUP' | 'KILL';
+export type RushEventKind =
+  | 'SHOOT'
+  | 'HIT'
+  | 'WALL_HIT'
+  | 'DASH'
+  | 'HEAL'
+  | 'PICKUP'
+  | 'KILL';
 
 export interface RushEventSnapshot {
   id: number;
@@ -301,6 +308,7 @@ export interface RushEventSnapshot {
   x: number;
   z: number;
   angle?: number;
+  amount?: number;
 }
 
 export interface RushFrameSnapshot {

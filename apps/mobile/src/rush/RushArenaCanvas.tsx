@@ -1,10 +1,11 @@
-import { RushFrameSnapshot, RushMapId } from '@naroda/shared';
+import { RushEventKind, RushFrameSnapshot, RushMapId } from '@naroda/shared';
 import { ExpoWebGLRenderingContext, GLView } from 'expo-gl';
-import React, { useEffect, useRef } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import * as THREE from 'three';
 import {
-  LocalAimOverride,
+  CombatPopupProjection,
+  LocalControlState,
   ProjectedPlayerLabel,
   RushSceneController,
 } from './sceneController';
@@ -15,24 +16,42 @@ export interface RushArenaCanvasProps {
   height: number;
   localPlayerId: string;
   getSnapshot: () => RushFrameSnapshot | null;
-  getAimOverride: () => LocalAimOverride;
+  getLocalControl: () => LocalControlState;
   onProjectedLabels?: (labels: ProjectedPlayerLabel[]) => void;
+  onCombatPopups?: (popups: CombatPopupProjection[]) => void;
+  onCombatEvent?: (kind: RushEventKind, isLocalActor: boolean, isLocalTarget: boolean) => void;
 }
 
-export function RushArenaCanvas({
+export const RushArenaCanvas = memo(function RushArenaCanvas({
   mapId,
   width,
   height,
   localPlayerId,
   getSnapshot,
-  getAimOverride,
+  getLocalControl,
   onProjectedLabels,
+  onCombatPopups,
+  onCombatEvent,
 }: RushArenaCanvasProps) {
   const rafRef = useRef<number | null>(null);
   const controllerRef = useRef<RushSceneController | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const callbacksRef = useRef({ getSnapshot, getAimOverride, onProjectedLabels, localPlayerId });
-  callbacksRef.current = { getSnapshot, getAimOverride, onProjectedLabels, localPlayerId };
+  const callbacksRef = useRef({
+    getSnapshot,
+    getLocalControl,
+    onProjectedLabels,
+    onCombatPopups,
+    onCombatEvent,
+    localPlayerId,
+  });
+  callbacksRef.current = {
+    getSnapshot,
+    getLocalControl,
+    onProjectedLabels,
+    onCombatPopups,
+    onCombatEvent,
+    localPlayerId,
+  };
 
   useEffect(() => {
     return () => {
@@ -56,7 +75,6 @@ export function RushArenaCanvas({
   }, [width, height]);
 
   const handleContextCreate = (gl: ExpoWebGLRenderingContext) => {
-    // Evita crash no Android expo-gl com parâmetros pixelStorei não suportados
     const rawPixelStorei = gl.pixelStorei.bind(gl);
     gl.pixelStorei = (pname: number, param: number | boolean) => {
       try {
@@ -87,7 +105,7 @@ export function RushArenaCanvas({
       antialias: true,
     });
     renderer.setSize(drawW, drawH, false);
-    renderer.setClearColor('#2D3440', 1);
+    renderer.setClearColor('#252B36', 1);
     rendererRef.current = renderer;
 
     const controller = new RushSceneController(mapId);
@@ -99,9 +117,12 @@ export function RushArenaCanvas({
       const now = Date.now();
       const dt = (now - lastTime) / 1000;
       lastTime = now;
-      const { getSnapshot: gs, getAimOverride: ga, onProjectedLabels: cb, localPlayerId: lp } =
-        callbacksRef.current;
-      controller.update(dt, gs(), lp, ga(), cb);
+      const cbs = callbacksRef.current;
+      controller.update(dt, cbs.getSnapshot(), cbs.localPlayerId, cbs.getLocalControl(), {
+        onProjectedLabels: cbs.onProjectedLabels,
+        onCombatPopups: cbs.onCombatPopups,
+        onCombatEvent: cbs.onCombatEvent,
+      });
       renderer.render(controller.scene, controller.camera);
       gl.endFrameEXP();
       rafRef.current = requestAnimationFrame(renderLoop);
@@ -115,7 +136,7 @@ export function RushArenaCanvas({
       <GLView style={StyleSheet.absoluteFill} onContextCreate={handleContextCreate} />
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: {

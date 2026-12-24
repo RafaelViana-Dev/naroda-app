@@ -1,9 +1,10 @@
-import { RushFrameSnapshot, RushMapId } from '@naroda/shared';
-import React, { useEffect, useRef } from 'react';
+import { RushEventKind, RushFrameSnapshot, RushMapId } from '@naroda/shared';
+import React, { memo, useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import * as THREE from 'three';
 import {
-  LocalAimOverride,
+  CombatPopupProjection,
+  LocalControlState,
   ProjectedPlayerLabel,
   RushSceneController,
 } from './sceneController';
@@ -14,24 +15,42 @@ export interface RushArenaCanvasProps {
   height: number;
   localPlayerId: string;
   getSnapshot: () => RushFrameSnapshot | null;
-  getAimOverride: () => LocalAimOverride;
+  getLocalControl: () => LocalControlState;
   onProjectedLabels?: (labels: ProjectedPlayerLabel[]) => void;
+  onCombatPopups?: (popups: CombatPopupProjection[]) => void;
+  onCombatEvent?: (kind: RushEventKind, isLocalActor: boolean, isLocalTarget: boolean) => void;
 }
 
-export function RushArenaCanvas({
+export const RushArenaCanvas = memo(function RushArenaCanvas({
   mapId,
   width,
   height,
   localPlayerId,
   getSnapshot,
-  getAimOverride,
+  getLocalControl,
   onProjectedLabels,
+  onCombatPopups,
+  onCombatEvent,
 }: RushArenaCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controllerRef = useRef<RushSceneController | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const callbacksRef = useRef({ getSnapshot, getAimOverride, onProjectedLabels, localPlayerId });
-  callbacksRef.current = { getSnapshot, getAimOverride, onProjectedLabels, localPlayerId };
+  const callbacksRef = useRef({
+    getSnapshot,
+    getLocalControl,
+    onProjectedLabels,
+    onCombatPopups,
+    onCombatEvent,
+    localPlayerId,
+  });
+  callbacksRef.current = {
+    getSnapshot,
+    getLocalControl,
+    onProjectedLabels,
+    onCombatPopups,
+    onCombatEvent,
+    localPlayerId,
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -57,9 +76,12 @@ export function RushArenaCanvas({
     const animate = (now: number) => {
       const dt = (now - lastTime) / 1000;
       lastTime = now;
-      const { getSnapshot: gs, getAimOverride: ga, onProjectedLabels: cb, localPlayerId: lp } =
-        callbacksRef.current;
-      controller.update(dt, gs(), lp, ga(), cb);
+      const cbs = callbacksRef.current;
+      controller.update(dt, cbs.getSnapshot(), cbs.localPlayerId, cbs.getLocalControl(), {
+        onProjectedLabels: cbs.onProjectedLabels,
+        onCombatPopups: cbs.onCombatPopups,
+        onCombatEvent: cbs.onCombatEvent,
+      });
       renderer.render(controller.scene, controller.camera);
       rafId = requestAnimationFrame(animate);
     };
@@ -93,7 +115,7 @@ export function RushArenaCanvas({
       />
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: {
