@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AVATAR_OPTIONS, generateLocalUuid } from '@naroda/shared';
+import { DEFAULT_AVATAR_STRING, generateLocalUuid } from '@naroda/shared';
 import { create } from 'zustand';
 
 const STORAGE_KEY = '@naroda:profile';
@@ -24,7 +24,7 @@ const DEFAULT_LOCAL_PLAYERS = ['Jogador 1', 'Jogador 2', 'Jogador 3', 'Jogador 4
 export const useProfileStore = create<ProfileState>((set, get) => ({
   playerId: generateLocalUuid(),
   nickname: '',
-  avatar: AVATAR_OPTIONS[0],
+  avatar: DEFAULT_AVATAR_STRING,
   hydrated: false,
   localPlayers: DEFAULT_LOCAL_PLAYERS,
 
@@ -41,13 +41,13 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
         profile = {
           playerId: parsed.playerId || generateLocalUuid(),
           nickname: parsed.nickname || '',
-          avatar: parsed.avatar || AVATAR_OPTIONS[0],
+          avatar: parsed.avatar || DEFAULT_AVATAR_STRING,
         };
       } else {
         profile = {
           playerId: generateLocalUuid(),
           nickname: '',
-          avatar: AVATAR_OPTIONS[0],
+          avatar: DEFAULT_AVATAR_STRING,
         };
         await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
       }
@@ -71,7 +71,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
     const next: PersistedProfile = {
       playerId: get().playerId,
       nickname: clean,
-      avatar: avatar || AVATAR_OPTIONS[0],
+      avatar: avatar || DEFAULT_AVATAR_STRING,
     };
     set(next);
     try {

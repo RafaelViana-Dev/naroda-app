@@ -239,6 +239,33 @@ export class RoomStoreService implements OnModuleDestroy {
     room.updatedAt = Date.now();
   }
 
+  updatePlayerProfile(
+    room: InternalRoom,
+    playerId: string,
+    nickname: string,
+    avatar: string,
+  ): PlayerInRoom | null {
+    const player = room.players.find((p) => p.playerId === playerId);
+    if (!player) {
+      return null;
+    }
+    const othersNicknames = room.players
+      .filter((p) => p.playerId !== playerId)
+      .map((p) => p.nickname);
+    player.nickname = deduplicateNickname(nickname, othersNicknames);
+    player.avatar = avatar;
+    if (room.adedonha) {
+      for (const scoreRow of room.adedonha.roundScores) {
+        if (scoreRow.playerId === playerId) {
+          scoreRow.nickname = player.nickname;
+          scoreRow.avatar = avatar;
+        }
+      }
+    }
+    room.updatedAt = Date.now();
+    return player;
+  }
+
   removePlayerVoluntarily(
     room: InternalRoom,
     playerId: string,

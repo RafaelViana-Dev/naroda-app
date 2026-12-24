@@ -206,6 +206,7 @@ export interface AdedonhaCategoryReview {
 export interface AdedonhaRoundPlayerScore {
   playerId: string;
   nickname: string;
+  avatar?: string;
   roundPoints: number;
   totalPoints: number;
 }

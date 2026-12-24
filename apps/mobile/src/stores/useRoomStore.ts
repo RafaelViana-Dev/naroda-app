@@ -60,6 +60,7 @@ interface RoomState {
   joinRoom: (roomCode: string, playerId: string, nickname: string, avatar: string) => Promise<RoomPublicState | null>;
   reconnectRoom: (roomCode: string, playerId: string) => Promise<RoomPublicState | null>;
   leaveRoom: () => Promise<void>;
+  updateRoomProfile: (nickname: string, avatar: string) => Promise<boolean>;
   updateSettings: (updates: {
     gameType?: GameType;
     impostorSettings?: Partial<ImpostorRoomSettings>;
@@ -279,6 +280,22 @@ export const useRoomStore = create<RoomState>((set, get) => ({
       await emitAck(socket, 'room:leave', { roomCode: room.code });
     }
     set({ room: null, privateRole: null, noticeBanner: null });
+  },
+
+  updateRoomProfile: async (nickname, avatar) => {
+    const { socket, room } = get();
+    if (!socket || !room) return false;
+    const res = await emitAck<{ room: RoomPublicState }>(socket, 'room:update_profile', {
+      roomCode: room.code,
+      nickname,
+      avatar,
+    });
+    if (!res.ok) {
+      set({ lastError: res.error.message });
+      return false;
+    }
+    set({ room: res.data.room });
+    return true;
   },
 
   updateSettings: async (updates) => {

@@ -5,8 +5,8 @@
     "version": "1.0.0",
     "orientation": "default",
     "scheme": "naroda",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0E0C0A",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FAF4E6",
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.naroda.app",
@@ -14,7 +14,7 @@
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0E0C0A"
+        "backgroundColor": "#FAF4E6"
       }
     },
     "ios": {
@@ -25,8 +25,8 @@
       "bundler": "metro",
       "output": "single",
       "favicon": "./assets/favicon.png",
-      "backgroundColor": "#0E0C0A",
-      "themeColor": "#0E0C0A",
+      "backgroundColor": "#FAF4E6",
+      "themeColor": "#FAF4E6",
       "name": "NaRoda — Jogos na Roda",
       "shortName": "NaRoda"
     },

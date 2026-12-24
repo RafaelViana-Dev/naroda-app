@@ -25,7 +25,7 @@ export function PassPhoneGate({
       <Text style={styles.subtitle}>{subtitle}</Text>
       <NarodaButton
         label={`Sou ${playerName}`}
-        variant="paper"
+        variant="primary"
         iconRight="arrow-right"
         onPress={onReady}
         style={{ width: '100%', marginTop: SPACING.xxl }}
@@ -39,8 +39,8 @@ const styles = StyleSheet.create({
     width: '100%',
     backgroundColor: COLORS.bgCard,
     borderRadius: RADII.xl,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
     padding: SPACING.xxl,
     alignItems: 'center',
   },

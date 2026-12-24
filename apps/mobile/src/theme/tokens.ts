@@ -1,53 +1,83 @@
-import { Platform } from 'react-native';
+import { Platform, ViewStyle } from 'react-native';
 
+/**
+ * Tema Sketchbook Papel Creme & Lápis de Cor — NaRoda
+ * Baseado em taste-skill (warm-paper-walnut, flour-terracotta, data-drawn/expressive)
+ * e fiel às imagens de referência em /imagens-referencia.
+ */
 export const COLORS = {
-  bgPrimary: '#0E0C0A',
-  bgCard: '#171411',
-  bgElevated: '#211D18',
-  bgSubtle: '#2C2620',
+  // Moldura externa (visível em telas desktop/tablet largas)
+  frameBackdrop: '#23201D',
 
-  border: 'rgba(245, 239, 230, 0.10)',
-  borderStrong: 'rgba(245, 239, 230, 0.20)',
+  // Superfícies de papel creme
+  bgPrimary: '#FAF4E6',
+  bgCard: '#FFFDF7',
+  bgElevated: '#F2EAD7',
+  bgSubtle: '#E8DEC6',
 
-  paper: '#F4EDE2',
-  paperMuted: '#E6DCCB',
-  paperBorder: 'rgba(23, 20, 17, 0.14)',
-  paperInk: '#171411',
+  // Tinta única (regra taste-skill: carvão quente, nunca #000000)
+  ink: '#24201D',
+  border: 'rgba(36, 32, 29, 0.22)',
+  borderStrong: '#24201D',
+
+  // Papel creme (mantém compatibilidade semântica com componentes existentes)
+  paper: '#FFFDF7',
+  paperMuted: '#F2EAD7',
+  paperBorder: '#24201D',
+  paperInk: '#24201D',
   paperInkSecondary: '#5B5146',
 
-  textPrimary: '#F5EFE6',
-  textSecondary: '#B8ADA0',
-  textMuted: '#8D8174',
+  // Hierarquia tipográfica (alto contraste > 7:1 no papel creme)
+  textPrimary: '#24201D',
+  textSecondary: '#4E463F',
+  textMuted: '#6F665D',
 
-  brandPrimary: '#E85D2A',
-  brandPressed: '#C94B1D',
-  brandInk: '#FFF9F5',
-  brandSoft: 'rgba(232, 93, 42, 0.14)',
+  // Fita crepe (masking tape)
+  tape: '#EFE8D4',
+  tapeBorder: 'rgba(36, 32, 29, 0.30)',
 
-  brandSecondary: '#E09F3E',
+  // Paleta lápis de cor (extraída das referências)
+  brandPrimary: '#EE6C52',
+  brandPressed: '#D4543C',
+  brandInk: '#FFFDF7',
+  brandSoft: 'rgba(238, 108, 82, 0.16)',
 
-  gameWhoAmI: '#E09F3E',
-  gameImpostor: '#D9463E',
-  gameAdedonha: '#2A9D8F',
-  impostorSurface: '#281211',
+  brandSecondary: '#F4B949',
+  coral: '#EE6C52',
+  amber: '#F4B949',
+  teal: '#4FB2A6',
+  sky: '#65AED8',
+  purple: '#7D64A8',
+  green: '#54AE76',
+  magenta: '#C26CA5',
 
-  success: '#3D9970',
-  successSoft: 'rgba(61, 153, 112, 0.16)',
-  warning: '#D98A2B',
-  warningSoft: 'rgba(217, 138, 43, 0.16)',
-  danger: '#D9463E',
-  dangerSoft: 'rgba(217, 70, 62, 0.16)',
-  infoSoft: 'rgba(42, 157, 143, 0.16)',
-  ochreSoft: 'rgba(224, 159, 62, 0.16)',
+  // Cores temáticas de cada jogo
+  gameWhoAmI: '#F4B949',
+  gameImpostor: '#7D64A8',
+  gameAdedonha: '#4FB2A6',
+  gameBomba: '#EE6C52',
+  gameMimica: '#54AE76',
+  gameSintonia: '#C26CA5',
+  impostorSurface: '#F3EBF8',
+
+  // Estados semânticos
+  success: '#3E9660',
+  successSoft: 'rgba(84, 174, 118, 0.18)',
+  warning: '#C97B18',
+  warningSoft: 'rgba(244, 185, 73, 0.24)',
+  danger: '#CE4538',
+  dangerSoft: 'rgba(238, 108, 82, 0.20)',
+  infoSoft: 'rgba(79, 178, 166, 0.18)',
+  ochreSoft: 'rgba(244, 185, 73, 0.26)',
 } as const;
 
 export const FONT_FAMILY = {
   display: Platform.select({
-    web: '"Bricolage Grotesque", "Onest", system-ui, -apple-system, sans-serif',
+    web: '"Fredoka", "Nunito", system-ui, -apple-system, sans-serif',
     default: undefined,
   }),
   body: Platform.select({
-    web: '"Onest", system-ui, -apple-system, sans-serif',
+    web: '"Nunito", system-ui, -apple-system, sans-serif',
     default: undefined,
   }),
   mono: Platform.select({
@@ -72,8 +102,8 @@ export const RADII = {
   xs: 8,
   sm: 12,
   md: 16,
-  lg: 22,
-  xl: 28,
+  lg: 20,
+  xl: 26,
   pill: 999,
 } as const;
 
@@ -86,3 +116,19 @@ export const FONTS = {
   body: 15,
   caption: 13,
 } as const;
+
+/** Sombra dura deslocada estilo desenho/expressive offset */
+export function sketchShadow(offsetY = 3, offsetX = 0): ViewStyle {
+  if (Platform.OS === 'web') {
+    return {
+      boxShadow: `${offsetX}px ${offsetY}px 0px ${COLORS.ink}`,
+    } as unknown as ViewStyle;
+  }
+  return {
+    shadowColor: COLORS.ink,
+    shadowOffset: { width: offsetX, height: offsetY },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: Math.max(2, offsetY + 1),
+  };
+}

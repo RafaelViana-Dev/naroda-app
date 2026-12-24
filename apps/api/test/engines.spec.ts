@@ -183,6 +183,7 @@ describe('AdedonhaEngine', () => {
 
     // Ana: Nome(10) + Animal(5) + Comida(10) + CEP(5) = 30
     expect(players.find((p) => p.playerId === 'p-1')?.score).toBe(30);
+    expect(state.roundScores.find((s) => s.playerId === 'p-1')?.avatar).toBe('😎');
     // Beto: Nome(10) + Animal(5) + Comida(8 com 1 contestação) + CEP(5) = 28
     expect(players.find((p) => p.playerId === 'p-2')?.score).toBe(28);
     // Caio: Nome(10) + Animal(0 vazia) + Comida(10) + CEP(0 letra errada) = 20

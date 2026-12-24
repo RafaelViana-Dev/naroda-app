@@ -66,24 +66,24 @@ export function PressHoldCard({
                   cx="160"
                   cy="160"
                   r="64"
-                  stroke="rgba(245,239,230,0.06)"
-                  strokeWidth="1.2"
+                  stroke="rgba(36,32,29,0.10)"
+                  strokeWidth="1.5"
                   fill="none"
                 />
                 <Circle
                   cx="160"
                   cy="160"
                   r="102"
-                  stroke="rgba(245,239,230,0.05)"
-                  strokeWidth="1.2"
+                  stroke="rgba(36,32,29,0.08)"
+                  strokeWidth="1.5"
                   fill="none"
                 />
                 <Circle
                   cx="160"
                   cy="160"
                   r="140"
-                  stroke="rgba(245,239,230,0.04)"
-                  strokeWidth="1.2"
+                  stroke="rgba(36,32,29,0.06)"
+                  strokeWidth="1.5"
                   fill="none"
                 />
               </Svg>
@@ -135,20 +135,21 @@ const styles = StyleSheet.create({
     minHeight: 300,
     backgroundColor: COLORS.bgCard,
     borderRadius: RADII.xl,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
     padding: SPACING.xxl,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   impostorCard: {
-    borderColor: COLORS.gameImpostor,
-    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    borderWidth: 2.5,
     backgroundColor: COLORS.impostorSurface,
   },
   paperCard: {
-    borderColor: COLORS.paperBorder,
+    borderColor: COLORS.ink,
+    borderWidth: 2.5,
     backgroundColor: COLORS.paper,
   },
   patternWrap: {
@@ -176,9 +177,9 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    borderWidth: 1,
-    borderColor: 'rgba(217, 70, 62, 0.4)',
-    backgroundColor: 'rgba(217, 70, 62, 0.14)',
+    borderWidth: 2,
+    borderColor: COLORS.ink,
+    backgroundColor: 'rgba(125, 100, 168, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: SPACING.lg,

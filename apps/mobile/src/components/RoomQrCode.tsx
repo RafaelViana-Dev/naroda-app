@@ -32,7 +32,7 @@ export function RoomQrCode({ value, size = 148 }: RoomQrCodeProps) {
         viewBox={`0 0 ${moduleCount} ${moduleCount}`}
       >
         <Rect x="0" y="0" width={moduleCount} height={moduleCount} fill="#FFFFFF" />
-        <Path d={pathData} fill={COLORS.bgPrimary} />
+        <Path d={pathData} fill={COLORS.paperInk} />
       </Svg>
     </View>
   );

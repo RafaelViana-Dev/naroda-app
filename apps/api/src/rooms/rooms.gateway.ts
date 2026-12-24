@@ -24,6 +24,7 @@ import {
   RoomKickPlayerSchema,
   RoomPublicState,
   RoomReconnectPayloadSchema,
+  RoomUpdateProfileSchema,
   RoomUpdateSettingsSchema,
 } from '@naroda/shared';
 import { Server, Socket } from 'socket.io';
@@ -214,6 +215,33 @@ export class RoomsGateway
       this.broadcastRoomState(room);
     }
     return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('room:update_profile')
+  handleUpdateProfile(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<{ room: RoomPublicState }> {
+    const parsed = RoomUpdateProfileSchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
+      return this.fail('VALIDATION_ERROR', parsed.error?.issues[0]?.message ?? 'Dados inválidos.');
+    }
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room) {
+      return this.fail('ROOM_NOT_FOUND', 'Sala não encontrada.');
+    }
+    const updated = this.roomStore.updatePlayerProfile(
+      room,
+      session.playerId,
+      parsed.data.nickname,
+      parsed.data.avatar,
+    );
+    if (!updated) {
+      return this.fail('UNAUTHORIZED', 'Jogador não está registrado nesta sala.');
+    }
+    this.broadcastRoomState(room);
+    return { ok: true, data: { room: this.roomStore.toPublicState(room) } };
   }
 
   @SubscribeMessage('room:update_settings')

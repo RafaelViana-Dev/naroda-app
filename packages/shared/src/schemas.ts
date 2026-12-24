@@ -4,7 +4,7 @@ export const GameTypeSchema = z.enum(['ADEDONHA', 'IMPOSTOR']);
 
 export const PlayerIdSchema = z.string().trim().min(4).max(80);
 export const NicknameSchema = z.string().trim().min(2, 'O apelido precisa de pelo menos 2 letras').max(16, 'Máximo de 16 caracteres');
-export const AvatarSchema = z.string().trim().min(1).max(8).default('😎');
+export const AvatarSchema = z.string().trim().min(1).max(280).default('😎');
 export const RoomCodeSchema = z
   .string()
   .trim()
@@ -64,6 +64,12 @@ export const RoomUpdateSettingsSchema = z.object({
   gameType: GameTypeSchema.optional(),
   impostorSettings: ImpostorSettingsSchema.partial().optional(),
   adedonhaSettings: AdedonhaSettingsSchema.partial().optional(),
+});
+
+export const RoomUpdateProfileSchema = z.object({
+  roomCode: RoomCodeSchema,
+  nickname: NicknameSchema,
+  avatar: AvatarSchema,
 });
 
 export const RoomKickPlayerSchema = z.object({

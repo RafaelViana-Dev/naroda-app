@@ -452,6 +452,7 @@ export class AdedonhaEngine {
         roundScores.push({
           playerId,
           nickname: player.nickname,
+          avatar: player.avatar,
           roundPoints: pts,
           totalPoints: player.score,
         });

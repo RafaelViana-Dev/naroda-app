@@ -14,8 +14,13 @@ import { WhoAmICardItem, fisherYatesShuffle } from '@naroda/shared';
 import { Icon } from '../../src/components/Icon';
 import { NarodaButton } from '../../src/components/NarodaButton';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
+import {
+  ColorfulOutlineTitle,
+  MaskingTape,
+  SketchRibbonBanner,
+} from '../../src/components/SketchPrimitives';
 import { useCatalogStore } from '../../src/stores/useCatalogStore';
-import { COLORS, FONT_FAMILY, FONTS, RADII, SPACING } from '../../src/theme/tokens';
+import { COLORS, FONT_FAMILY, FONTS, RADII, SPACING, sketchShadow } from '../../src/theme/tokens';
 import {
   activateKeepAwakeSafe,
   deactivateKeepAwakeSafe,
@@ -42,8 +47,7 @@ interface RoundCardResult {
 const DURATIONS = [60, 90, 120] as const;
 
 function getDeckAccent(colorHex: string): string {
-  // Evita violeta do catálogo na interface quente do NaRoda
-  return colorHex.toUpperCase() === '#8B5CF6' ? '#C87D4B' : colorHex;
+  return colorHex.toUpperCase() === '#8B5CF6' ? COLORS.coral : colorHex;
 }
 
 export default function WhoAmIScreen() {
@@ -150,7 +154,6 @@ export default function WhoAmIScreen() {
     [drawNextCard],
   );
 
-  // Countdown 3, 2, 1
   useEffect(() => {
     if (phase !== 'COUNTDOWN') return;
     if (countdown <= 0) {
@@ -167,7 +170,6 @@ export default function WhoAmIScreen() {
     return () => clearTimeout(timer);
   }, [phase, countdown, drawNextCard, durationSec]);
 
-  // Cronômetro da rodada
   useEffect(() => {
     if (phase !== 'PLAYING' && phase !== 'FEEDBACK_FLASH') return;
     const interval = setInterval(() => {
@@ -183,7 +185,6 @@ export default function WhoAmIScreen() {
     return () => clearInterval(interval);
   }, [phase, finishRound]);
 
-  // Sensor acelerômetro com histerese anti-pulo-duplo
   useEffect(() => {
     if (!sensorEnabled || Platform.OS === 'web') return;
     if (phase !== 'FOREHEAD_WAIT' && phase !== 'PLAYING' && phase !== 'FEEDBACK_FLASH') {
@@ -218,7 +219,7 @@ export default function WhoAmIScreen() {
         }
       });
     } catch {
-      // Sensor indisponível neste dispositivo — usuário joga por toque
+      // Sensor indisponível
     }
 
     return () => {
@@ -253,30 +254,32 @@ export default function WhoAmIScreen() {
   const progressPct = Math.max(0, Math.min(100, (timeLeft / durationSec) * 100));
 
   // ==========================================
-  // Fases de Tela Cheia (Paisagem)
+  // Fases de Tela Cheia (Paisagem / Post-it!)
   // ==========================================
   if (phase === 'FOREHEAD_WAIT') {
     return (
       <View style={[styles.arena, { backgroundColor: COLORS.bgPrimary }]}>
-        <View style={styles.arenaIconWell}>
-          <Icon name="smartphone" size={38} color={COLORS.gameWhoAmI} strokeWidth={1.6} />
+        <View style={styles.waitPostIt}>
+          <MaskingTape position="top-center" width={54} height={14} />
+          <Text style={styles.postItQuestion}>?</Text>
+          <Text style={styles.arenaTitle}>Coloque o celular na testa!</Text>
+          <Text style={styles.arenaSub}>
+            Tela virada para a roda. Incline para baixo quando acertar ou para cima para passar.
+          </Text>
         </View>
-        <Text style={styles.arenaTitle}>Coloque o celular na testa</Text>
-        <Text style={styles.arenaSub}>
-          Tela virada para a roda. Incline para baixo quando acertar ou para cima para passar.
-        </Text>
         <NarodaButton
-          label="Começar rodada"
-          accentColor={COLORS.gameWhoAmI}
+          label="COMEÇAR RODADA!"
+          rightEmoji="🚀"
+          pill
           onPress={() => {
             setCountdown(3);
             setPhase('COUNTDOWN');
           }}
-          style={{ marginTop: SPACING.xxl, minWidth: 240 }}
+          style={{ marginTop: SPACING.xl, minWidth: 250 }}
         />
         <NarodaButton
           label="Cancelar"
-          variant="ghost"
+          variant="secondary"
           size="sm"
           onPress={() => {
             deactivateKeepAwakeSafe();
@@ -291,7 +294,7 @@ export default function WhoAmIScreen() {
 
   if (phase === 'COUNTDOWN') {
     return (
-      <View style={[styles.arena, { backgroundColor: COLORS.gameWhoAmI }]}>
+      <View style={[styles.arena, { backgroundColor: COLORS.amber }]}>
         <Text style={styles.countdownText}>{countdown > 0 ? countdown : 'VAI!'}</Text>
       </View>
     );
@@ -303,10 +306,10 @@ export default function WhoAmIScreen() {
       <View
         style={[
           styles.arena,
-          { backgroundColor: isHit ? COLORS.success : COLORS.warning },
+          { backgroundColor: isHit ? COLORS.green : COLORS.coral },
         ]}
       >
-        <Text style={styles.flashText}>{isHit ? 'ACERTOU +1' : 'PASSOU'}</Text>
+        <Text style={styles.flashText}>{isHit ? 'ACERTOU +1!' : 'PASSOU!'}</Text>
       </View>
     );
   }
@@ -320,50 +323,42 @@ export default function WhoAmIScreen() {
               styles.progressFill,
               {
                 width: `${progressPct}%`,
-                backgroundColor: timeLeft <= 10 ? COLORS.danger : COLORS.gameWhoAmI,
+                backgroundColor: timeLeft <= 10 ? COLORS.danger : COLORS.teal,
               },
             ]}
           />
         </View>
 
-        <Pressable
-          onPress={() => recordOutcome(false)}
-          style={styles.touchZoneLeft}
-        >
-          <View style={styles.zoneLabel}>
-            <Icon name="arrow-left" size={16} color={COLORS.textMuted} />
+        <Pressable onPress={() => recordOutcome(false)} style={styles.touchZoneLeft}>
+          <View style={styles.zonePill}>
+            <Icon name="arrow-left" size={16} color={COLORS.ink} strokeWidth={2.4} />
             <Text style={styles.zoneHint}>Passar</Text>
           </View>
         </Pressable>
 
         <View style={styles.playingCenter} pointerEvents="none">
-          <Text
-            style={[
-              styles.timerBadge,
-              timeLeft <= 10 && { color: COLORS.danger },
-            ]}
-          >
-            {timeLeft}s
-          </Text>
-          <Text style={styles.foreheadWord} adjustsFontSizeToFit numberOfLines={3}>
-            {currentCard?.text ?? '...'}
-          </Text>
-          <Text style={styles.scoreMini}>Acertos: {totalHits}</Text>
+          <View style={styles.foreheadPostIt}>
+            <MaskingTape position="top-center" width={72} height={18} />
+            <Text style={[styles.timerBadge, timeLeft <= 10 && { color: COLORS.danger }]}>
+              {timeLeft}s
+            </Text>
+            <Text style={styles.foreheadWord} adjustsFontSizeToFit numberOfLines={3}>
+              {currentCard?.text ?? '...'}
+            </Text>
+            <Text style={styles.scoreMini}>Acertos: {totalHits}</Text>
+          </View>
         </View>
 
-        <Pressable
-          onPress={() => recordOutcome(true)}
-          style={styles.touchZoneRight}
-        >
-          <View style={styles.zoneLabel}>
+        <Pressable onPress={() => recordOutcome(true)} style={styles.touchZoneRight}>
+          <View style={[styles.zonePill, { backgroundColor: COLORS.successSoft }]}>
             <Text style={styles.zoneHint}>Acertou</Text>
-            <Icon name="check" size={16} color={COLORS.textMuted} />
+            <Icon name="check" size={16} color={COLORS.ink} strokeWidth={2.4} />
           </View>
         </Pressable>
 
         <Pressable
           onPress={finishRound}
-          style={({ pressed }) => [styles.endEarlyBtn, pressed && { opacity: 0.75 }]}
+          style={({ pressed }) => [styles.endEarlyBtn, pressed && { opacity: 0.8 }]}
         >
           <Text style={styles.endEarlyText}>Encerrar</Text>
         </Pressable>
@@ -377,71 +372,77 @@ export default function WhoAmIScreen() {
   if (phase === 'ROUND_SUMMARY') {
     return (
       <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.container}>
-          <ScreenHeader onBack={() => router.replace('/')} backLabel="Início" rightText="Fim da rodada" />
+        <View style={styles.paperSheet}>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
+            <ScreenHeader onBack={() => router.replace('/')} backLabel="Início" rightText="Fim da rodada" />
 
-          <Text style={styles.summaryScore}>
-            {totalHits} {totalHits === 1 ? 'acerto' : 'acertos'}
-          </Text>
-          <Text style={styles.summaryHint}>
-            Toque em qualquer palavra para corrigir o resultado manualmente.
-          </Text>
+            <ColorfulOutlineTitle lines={['FIM DA', 'RODADA!']} fontSize={36} rightBadge="stars" />
+            <SketchRibbonBanner
+              text={`${totalHits} ${totalHits === 1 ? 'ACERTO' : 'ACERTOS'}!`}
+              trailingEmoji="🎉"
+            />
+            <Text style={styles.summaryHint}>
+              Toque em qualquer palavra para corrigir o resultado manualmente.
+            </Text>
 
-          <View style={styles.resultsList}>
-            {results.length === 0 ? (
-              <Text style={styles.emptyText}>Nenhuma palavra jogada nesta rodada.</Text>
-            ) : (
-              results.map((item, idx) => (
-                <Pressable
-                  key={`${item.card.id}-${idx}`}
-                  onPress={() => toggleResultHit(idx)}
-                  style={({ pressed }) => [
-                    styles.resultRow,
-                    pressed && { opacity: 0.8 },
-                  ]}
-                >
-                  <Text style={styles.resultWord}>{item.card.text}</Text>
-                  <View style={styles.resultStatus}>
-                    <Icon
-                      name={item.hit ? 'check' : 'arrow-right'}
-                      size={16}
-                      color={item.hit ? COLORS.success : COLORS.warning}
-                      strokeWidth={2.2}
-                    />
-                    <Text
+            <View style={styles.resultsList}>
+              {results.length === 0 ? (
+                <Text style={styles.emptyText}>Nenhuma palavra jogada nesta rodada.</Text>
+              ) : (
+                results.map((item, idx) => (
+                  <Pressable
+                    key={`${item.card.id}-${idx}`}
+                    onPress={() => toggleResultHit(idx)}
+                    style={({ pressed }) => [
+                      styles.resultRow,
+                      idx === results.length - 1 && { borderBottomWidth: 0 },
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    <Text style={styles.resultWord}>{item.card.text}</Text>
+                    <View
                       style={[
-                        styles.resultBadge,
-                        { color: item.hit ? COLORS.success : COLORS.warning },
+                        styles.resultStamp,
+                        { backgroundColor: item.hit ? COLORS.successSoft : COLORS.warningSoft },
                       ]}
                     >
-                      {item.hit ? 'Acertou' : 'Passou'}
-                    </Text>
-                  </View>
-                </Pressable>
-              ))
-            )}
-          </View>
+                      <Icon
+                        name={item.hit ? 'check' : 'arrow-right'}
+                        size={14}
+                        color={COLORS.ink}
+                        strokeWidth={2.6}
+                      />
+                      <Text style={styles.resultBadge}>
+                        {item.hit ? 'Acertou' : 'Passou'}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))
+              )}
+            </View>
 
-          <NarodaButton
-            label="Próxima rodada"
-            accentColor={COLORS.gameWhoAmI}
-            onPress={handlePrepareRound}
-            style={{ marginTop: SPACING.xxl }}
-          />
-          <NarodaButton
-            label="Trocar baralho"
-            variant="secondary"
-            onPress={() => setPhase('SETUP')}
-            style={{ marginTop: SPACING.sm }}
-          />
-          <NarodaButton
-            label="Voltar ao início"
-            variant="ghost"
-            size="sm"
-            onPress={() => router.replace('/')}
-            style={{ marginTop: SPACING.xs }}
-          />
-        </ScrollView>
+            <NarodaButton
+              label="PRÓXIMA RODADA!"
+              rightEmoji="🚀"
+              pill
+              onPress={handlePrepareRound}
+              style={{ marginTop: SPACING.xl }}
+            />
+            <NarodaButton
+              label="Trocar baralho"
+              variant="secondary"
+              onPress={() => setPhase('SETUP')}
+              style={{ marginTop: SPACING.sm }}
+            />
+            <NarodaButton
+              label="Voltar ao início"
+              variant="ghost"
+              size="sm"
+              onPress={() => router.replace('/')}
+              style={{ marginTop: SPACING.xs }}
+            />
+          </ScrollView>
+        </View>
       </SafeAreaView>
     );
   }
@@ -451,131 +452,127 @@ export default function WhoAmIScreen() {
   // ==========================================
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <ScreenHeader onBack={() => router.back()} rightText="1 celular · Offline" />
+      <View style={styles.paperSheet}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
+          <ScreenHeader onBack={() => router.back()} rightText="1 celular · Offline" />
 
-        <Text style={styles.pageTitle}>Quem Sou Eu?</Text>
-        <Text style={styles.pageSub}>
-          Escolha os baralhos e o tempo da rodada.
-        </Text>
+          <ColorfulOutlineTitle lines={['QUEM SOU', 'EU?']} fontSize={38} rightBadge="stars" />
+          <SketchRibbonBanner text="CELULAR NA TESTA • MÍMICA E DICAS!" />
 
-        <Text style={styles.sectionLabel}>Baralhos</Text>
-        <View style={styles.deckGrid}>
-          {decks.map((deck) => {
-            const active = selectedDeckIds.includes(deck.id);
-            const accent = getDeckAccent(deck.colorHex);
-            const isBrFlagOnWeb = Platform.OS === 'web' && deck.slug === 'cultura-resenha-br';
-            return (
+          <Text style={styles.sectionLabel}>Baralhos</Text>
+          <View style={styles.deckGrid}>
+            {decks.map((deck) => {
+              const active = selectedDeckIds.includes(deck.id);
+              const accent = getDeckAccent(deck.colorHex);
+              const isBrFlagOnWeb = Platform.OS === 'web' && deck.slug === 'cultura-resenha-br';
+              return (
+                <Pressable
+                  key={deck.id}
+                  onPress={() => toggleDeck(deck.id)}
+                  style={({ pressed }) => [
+                    styles.deckCard,
+                    active && styles.deckCardActive,
+                    { borderTopColor: accent },
+                    pressed && { opacity: 0.88 },
+                  ]}
+                >
+                  <View style={styles.deckTop}>
+                    {isBrFlagOnWeb ? (
+                      <View style={styles.flagBadge}>
+                        <Text style={styles.flagBadgeText}>BR</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.deckEmoji}>{deck.emoji}</Text>
+                    )}
+                    {active ? (
+                      <View style={styles.deckCheck}>
+                        <Icon name="check" size={12} color={COLORS.ink} strokeWidth={2.8} />
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.deckName}>{deck.name}</Text>
+                  <Text style={styles.deckCount}>{deck.cards.length} cartas</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.settingsCard}>
+            <MaskingTape position="top-right" width={36} height={11} />
+            <Text style={styles.settingsTitle}>Tempo da rodada</Text>
+            <View style={styles.rowGap}>
+              {DURATIONS.map((sec) => {
+                const active = durationSec === sec;
+                return (
+                  <Pressable
+                    key={sec}
+                    onPress={() => setDurationSec(sec)}
+                    style={[styles.chip, active && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, active && { color: COLORS.ink }]}>
+                      {sec}s
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.settingsTitle, { marginTop: SPACING.md }]}>Controles</Text>
+            <View style={styles.rowGap}>
               <Pressable
-                key={deck.id}
-                onPress={() => toggleDeck(deck.id)}
-                style={({ pressed }) => [
-                  styles.deckCard,
-                  active && [styles.deckCardActive, { borderLeftColor: accent }],
-                  pressed && { opacity: 0.85 },
-                ]}
+                onPress={() => setSensorEnabled(true)}
+                style={[styles.chip, sensorEnabled && styles.chipActive]}
               >
-                <View style={styles.deckTop}>
-                  {isBrFlagOnWeb ? (
-                    <View style={styles.flagBadge}>
-                      <Text style={styles.flagBadgeText}>BR</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.deckEmoji}>{deck.emoji}</Text>
-                  )}
-                  {active ? (
-                    <View style={styles.deckCheck}>
-                      <Icon name="check" size={12} color={COLORS.paperInk} strokeWidth={2.6} />
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={styles.deckName}>{deck.name}</Text>
-                <Text style={styles.deckCount}>{deck.cards.length} cartas</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Text style={styles.sectionLabel}>Tempo da rodada</Text>
-        <View style={styles.rowGap}>
-          {DURATIONS.map((sec) => {
-            const active = durationSec === sec;
-            return (
-              <Pressable
-                key={sec}
-                onPress={() => setDurationSec(sec)}
-                style={[styles.chip, active && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {sec}s
+                <Text style={[styles.chipText, sensorEnabled && { color: COLORS.ink }]}>
+                  Sensor e toque
                 </Text>
               </Pressable>
-            );
-          })}
-        </View>
+              <Pressable
+                onPress={() => setSensorEnabled(false)}
+                style={[styles.chip, !sensorEnabled && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, !sensorEnabled && { color: COLORS.ink }]}>
+                  Somente toque
+                </Text>
+              </Pressable>
+            </View>
+          </View>
 
-        <Text style={styles.sectionLabel}>Controles</Text>
-        <View style={styles.rowGap}>
-          <Pressable
-            onPress={() => setSensorEnabled(true)}
-            style={[styles.chip, sensorEnabled && styles.chipActive]}
-          >
-            <Text style={[styles.chipText, sensorEnabled && styles.chipTextActive]}>
-              Sensor e toque
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setSensorEnabled(false)}
-            style={[styles.chip, !sensorEnabled && styles.chipActive]}
-          >
-            <Text style={[styles.chipText, !sensorEnabled && styles.chipTextActive]}>
-              Somente toque
-            </Text>
-          </Pressable>
-        </View>
-
-        <NarodaButton
-          label="Preparar rodada"
-          accentColor={COLORS.gameWhoAmI}
-          iconRight="arrow-right"
-          onPress={handlePrepareRound}
-          style={{ marginTop: SPACING.xxl }}
-        />
-      </ScrollView>
+          <NarodaButton
+            label="PREPARAR RODADA!"
+            rightEmoji="🚀"
+            pill
+            onPress={handlePrepareRound}
+            style={{ marginTop: SPACING.xl }}
+          />
+        </ScrollView>
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bgPrimary },
-  container: {
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.xl,
-    paddingBottom: SPACING.xxxl,
-    maxWidth: 680,
+  safe: { flex: 1, minHeight: 0, backgroundColor: COLORS.frameBackdrop },
+  paperSheet: {
+    flex: 1,
+    minHeight: 0,
     width: '100%',
+    maxWidth: 620,
     alignSelf: 'center',
+    backgroundColor: COLORS.bgPrimary,
   },
-  pageTitle: {
-    fontFamily: FONT_FAMILY.display,
-    color: COLORS.textPrimary,
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.7,
-  },
-  pageSub: {
-    fontFamily: FONT_FAMILY.body,
-    color: COLORS.textSecondary,
-    fontSize: 15,
-    marginTop: 4,
-    marginBottom: SPACING.lg,
+  container: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xxxl,
+    width: '100%',
   },
   sectionLabel: {
-    fontFamily: FONT_FAMILY.body,
-    color: COLORS.textPrimary,
-    fontSize: 14,
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.ink,
+    fontSize: 15,
     fontWeight: '700',
-    marginTop: SPACING.xl,
+    marginTop: SPACING.md,
     marginBottom: SPACING.sm,
   },
   deckGrid: {
@@ -586,53 +583,54 @@ const styles = StyleSheet.create({
   deckCard: {
     width: '48%',
     flexGrow: 1,
-    minWidth: 148,
+    minWidth: 146,
     backgroundColor: COLORS.bgCard,
     borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderLeftWidth: 3,
-    borderLeftColor: COLORS.border,
+    borderWidth: 2,
+    borderTopWidth: 5,
+    borderColor: COLORS.ink,
     padding: SPACING.md,
+    ...sketchShadow(2),
   },
   deckCardActive: {
-    backgroundColor: COLORS.bgElevated,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: '#FFF7DB',
+    borderWidth: 2.5,
   },
   deckTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
+    marginBottom: 6,
     minHeight: 28,
   },
   deckEmoji: { fontSize: 22 },
   flagBadge: {
-    backgroundColor: COLORS.bgSubtle,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.amber,
+    borderWidth: 1.8,
+    borderColor: COLORS.ink,
     borderRadius: 6,
     paddingHorizontal: 7,
-    paddingVertical: 3,
+    paddingVertical: 2,
   },
   flagBadgeText: {
-    fontFamily: FONT_FAMILY.mono,
-    color: COLORS.textPrimary,
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.ink,
     fontSize: 12,
     fontWeight: '700',
-    letterSpacing: 0.6,
   },
   deckCheck: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: COLORS.paper,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: COLORS.amber,
+    borderWidth: 1.8,
+    borderColor: COLORS.ink,
     alignItems: 'center',
     justifyContent: 'center',
   },
   deckName: {
-    fontFamily: FONT_FAMILY.body,
-    color: COLORS.textPrimary,
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.ink,
     fontSize: 14,
     fontWeight: '700',
   },
@@ -640,35 +638,47 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.body,
     color: COLORS.textMuted,
     fontSize: 12,
+    fontWeight: '700',
     marginTop: 2,
-    fontVariant: ['tabular-nums'],
+  },
+  settingsCard: {
+    backgroundColor: COLORS.bgCard,
+    borderRadius: RADII.lg,
+    borderWidth: 2.2,
+    borderColor: COLORS.ink,
+    padding: SPACING.lg,
+    marginTop: SPACING.lg,
+    position: 'relative',
+    ...sketchShadow(3),
+  },
+  settingsTitle: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.ink,
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 8,
   },
   rowGap: { flexDirection: 'row', gap: SPACING.sm },
   chip: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 44,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.bgCard,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.bgElevated,
+    borderWidth: 1.8,
+    borderColor: COLORS.ink,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: SPACING.sm,
   },
   chipActive: {
-    borderColor: COLORS.paper,
-    backgroundColor: COLORS.paper,
+    backgroundColor: COLORS.amber,
+    ...sketchShadow(1.5),
   },
   chipText: {
     fontFamily: FONT_FAMILY.body,
     color: COLORS.textSecondary,
     fontSize: 14,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  chipTextActive: {
-    color: COLORS.paperInk,
-    fontWeight: '700',
+    fontWeight: '800',
   },
 
   arena: {
@@ -677,51 +687,55 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: SPACING.xxl,
   },
-  arenaIconWell: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    backgroundColor: COLORS.bgCard,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+  waitPostIt: {
+    backgroundColor: '#FFF39A',
+    borderWidth: 3,
+    borderColor: COLORS.ink,
+    borderRadius: RADII.md,
+    padding: SPACING.xl,
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: SPACING.xl,
+    maxWidth: 460,
+    width: '100%',
+    position: 'relative',
+    ...sketchShadow(4),
+  },
+  postItQuestion: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.coral,
+    fontSize: 48,
+    fontWeight: '700',
+    lineHeight: 50,
+    marginBottom: 4,
   },
   arenaTitle: {
     fontFamily: FONT_FAMILY.display,
-    color: COLORS.textPrimary,
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.7,
+    color: COLORS.ink,
+    fontSize: 28,
+    fontWeight: '700',
     textAlign: 'center',
   },
   arenaSub: {
     fontFamily: FONT_FAMILY.body,
-    color: COLORS.textSecondary,
-    fontSize: 16,
-    lineHeight: 23,
+    color: COLORS.ink,
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 21,
     textAlign: 'center',
     marginTop: SPACING.sm,
-    maxWidth: 460,
   },
   countdownText: {
     fontFamily: FONT_FAMILY.display,
-    fontVariant: ['tabular-nums'],
-    color: COLORS.bgPrimary,
+    color: COLORS.ink,
     fontSize: 120,
-    fontWeight: '800',
-    letterSpacing: -2,
+    fontWeight: '700',
   },
   flashText: {
     fontFamily: FONT_FAMILY.display,
-    color: COLORS.bgPrimary,
+    color: '#FFFDF7',
     fontSize: 48,
-    fontWeight: '800',
-    letterSpacing: -1,
+    fontWeight: '700',
     textAlign: 'center',
   },
-
   playingArena: {
     flex: 1,
     backgroundColor: COLORS.bgPrimary,
@@ -733,35 +747,42 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: 4,
+    height: 8,
     backgroundColor: COLORS.bgElevated,
+    borderBottomWidth: 1.5,
+    borderColor: COLORS.ink,
     zIndex: 2,
   },
-  progressFill: {
-    height: 4,
-  },
+  progressFill: { height: '100%' },
   touchZoneLeft: {
     flex: 1,
     justifyContent: 'flex-end',
     alignItems: 'flex-start',
-    padding: SPACING.xl,
+    padding: SPACING.lg,
   },
   touchZoneRight: {
     flex: 1,
     justifyContent: 'flex-end',
     alignItems: 'flex-end',
-    padding: SPACING.xl,
+    padding: SPACING.lg,
   },
-  zoneLabel: {
+  zonePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    backgroundColor: COLORS.bgCard,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    ...sketchShadow(2),
   },
   zoneHint: {
-    fontFamily: FONT_FAMILY.body,
-    color: COLORS.textMuted,
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.ink,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   playingCenter: {
     position: 'absolute',
@@ -773,102 +794,116 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: SPACING.xxl,
   },
+  foreheadPostIt: {
+    backgroundColor: '#FFF5A8',
+    borderWidth: 3,
+    borderColor: COLORS.ink,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.xxl,
+    paddingVertical: SPACING.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '64%',
+    maxWidth: '88%',
+    position: 'relative',
+    ...sketchShadow(5),
+  },
   timerBadge: {
     fontFamily: FONT_FAMILY.mono,
     fontVariant: ['tabular-nums'],
-    color: COLORS.gameWhoAmI,
-    fontSize: 26,
+    color: COLORS.coral,
+    fontSize: 24,
     fontWeight: '800',
-    marginBottom: SPACING.md,
+    marginBottom: SPACING.sm,
   },
   foreheadWord: {
     fontFamily: FONT_FAMILY.display,
-    color: COLORS.textPrimary,
+    color: COLORS.ink,
     fontSize: FONTS.foreheadWord,
-    fontWeight: '800',
-    letterSpacing: -1,
+    fontWeight: '700',
     textAlign: 'center',
   },
   scoreMini: {
     fontFamily: FONT_FAMILY.body,
-    fontVariant: ['tabular-nums'],
     color: COLORS.textSecondary,
-    fontSize: 15,
-    fontWeight: '600',
-    marginTop: SPACING.lg,
+    fontSize: 14,
+    fontWeight: '800',
+    marginTop: SPACING.md,
   },
   endEarlyBtn: {
     position: 'absolute',
-    top: SPACING.lg,
-    right: SPACING.lg,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    top: 18,
+    right: 18,
+    backgroundColor: COLORS.bgCard,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.bgElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    zIndex: 3,
+    ...sketchShadow(2),
   },
   endEarlyText: {
     fontFamily: FONT_FAMILY.body,
-    color: COLORS.textSecondary,
+    color: COLORS.ink,
     fontSize: 13,
-    fontWeight: '600',
-  },
-
-  summaryScore: {
-    fontFamily: FONT_FAMILY.display,
-    fontVariant: ['tabular-nums'],
-    color: COLORS.textPrimary,
-    fontSize: 42,
     fontWeight: '800',
-    letterSpacing: -1,
   },
   summaryHint: {
     fontFamily: FONT_FAMILY.body,
     color: COLORS.textSecondary,
-    fontSize: 15,
-    marginTop: 4,
-    marginBottom: SPACING.xl,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginBottom: SPACING.md,
   },
   resultsList: {
     backgroundColor: COLORS.bgCard,
     borderRadius: RADII.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    borderWidth: 2.2,
+    borderColor: COLORS.ink,
     overflow: 'hidden',
+    ...sketchShadow(3),
   },
   emptyText: {
     fontFamily: FONT_FAMILY.body,
     color: COLORS.textMuted,
-    fontSize: 15,
+    fontSize: 14,
+    fontWeight: '700',
     textAlign: 'center',
-    paddingVertical: SPACING.xxl,
+    padding: SPACING.xl,
   },
   resultRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomWidth: 1.5,
+    borderBottomColor: 'rgba(36,32,29,0.14)',
   },
   resultWord: {
-    fontFamily: FONT_FAMILY.body,
-    color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.ink,
+    fontSize: 17,
+    fontWeight: '700',
     flex: 1,
-    paddingRight: SPACING.md,
   },
-  resultStatus: {
+  resultStamp: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    borderWidth: 1.8,
+    borderColor: COLORS.ink,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   resultBadge: {
     fontFamily: FONT_FAMILY.body,
-    fontSize: 14,
-    fontWeight: '700',
+    color: COLORS.ink,
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

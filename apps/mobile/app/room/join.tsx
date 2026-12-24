@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -9,14 +10,20 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RoomPreviewResponse, sanitizeRoomCode } from '@naroda/shared';
+import { AvatarView } from '../../src/components/AvatarView';
 import { Icon } from '../../src/components/Icon';
 import { NarodaButton } from '../../src/components/NarodaButton';
 import { ProfileModal } from '../../src/components/ProfileModal';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
+import {
+  ColorfulOutlineTitle,
+  MaskingTape,
+  SketchRibbonBanner,
+} from '../../src/components/SketchPrimitives';
 import { useCatalogStore } from '../../src/stores/useCatalogStore';
 import { useProfileStore } from '../../src/stores/useProfileStore';
 import { useRoomStore } from '../../src/stores/useRoomStore';
-import { COLORS, FONT_FAMILY, RADII, SPACING } from '../../src/theme/tokens';
+import { COLORS, FONT_FAMILY, RADII, SPACING, sketchShadow } from '../../src/theme/tokens';
 import { resolveApiUrl } from '../../src/utils/platform';
 import { normalizeServerUrl } from '../../src/utils/serverUrl';
 
@@ -41,7 +48,6 @@ export default function JoinRoomScreen() {
     }
   }, [params.code]);
 
-  // Se o link/QR Code trouxer ?api=..., sincroniza automaticamente o servidor do Host
   useEffect(() => {
     const incomingApi = params.api ? normalizeServerUrl(String(params.api)) : null;
     if (!incomingApi || incomingApi === resolveApiUrl()) return;
@@ -95,90 +101,101 @@ export default function JoinRoomScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.container}>
-        <ScreenHeader onBack={() => router.replace('/')} />
-
-        <Text style={styles.title}>Entrar na sala</Text>
-        <Text style={styles.subtitle}>
-          Digite o código de 5 caracteres exibido no celular do anfitrião.
-        </Text>
-
-        <TextInput
-          value={code}
-          onChangeText={(t) => {
-            setCode(sanitizeRoomCode(t));
-            clearError();
-          }}
-          onFocus={() => setCodeFocused(true)}
-          onBlur={() => setCodeFocused(false)}
-          placeholder="RODA7"
-          placeholderTextColor={COLORS.textMuted}
-          autoCapitalize="characters"
-          maxLength={5}
-          onSubmitEditing={handleJoin}
-          style={[styles.codeInput, codeFocused && styles.codeInputFocused]}
-        />
-
-        {preview && preview.exists ? (
-          <View
-            style={[
-              styles.previewCard,
-              {
-                borderLeftColor:
-                  preview.gameType === 'IMPOSTOR'
-                    ? COLORS.gameImpostor
-                    : COLORS.gameAdedonha,
-              },
-            ]}
-          >
-            <Text style={styles.previewGame}>
-              {preview.gameType === 'IMPOSTOR'
-                ? 'Quem é o Impostor?'
-                : 'Adedonha / Stop!'}
-            </Text>
-            <Text style={styles.previewMeta}>
-              Anfitrião: {preview.hostNickname} · {preview.playerCount}/{preview.maxPlayers} jogadores
-            </Text>
-          </View>
-        ) : code.length === 5 && preview && !preview.exists ? (
-          <View style={styles.errorRow}>
-            <Icon name="alert-circle" size={16} color={COLORS.danger} />
-            <Text style={styles.errorText}>
-              Nenhuma sala ativa encontrada com o código {code}.
-            </Text>
-          </View>
-        ) : null}
-
-        {lastError ? (
-          <View style={styles.errorRow}>
-            <Icon name="alert-circle" size={16} color={COLORS.danger} />
-            <Text style={styles.errorText}>{lastError}</Text>
-          </View>
-        ) : null}
-
-        <Pressable
-          onPress={() => setProfileModalOpen(true)}
-          style={({ pressed }) => [styles.profileRow, pressed && { opacity: 0.85 }]}
+      <View style={styles.paperSheet}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.profileLeft}>
-            <Text style={styles.profileEmoji}>{avatar}</Text>
-            <View>
-              <Text style={styles.profileMeta}>Entrando como</Text>
-              <Text style={styles.profileHighlight}>
-                {nickname || 'Definir apelido'}
+          <ScreenHeader onBack={() => router.replace('/')} rightText="Multiplayer" />
+
+          <ColorfulOutlineTitle lines={['ENTRAR NA', 'SALA']} fontSize={36} rightBadge="stars" />
+          <SketchRibbonBanner text="CÓDIGO DE 5 LETRAS DA RODA" trailingEmoji="🔑" />
+
+          {/* Cartão do Código com fita crepe */}
+          <View style={styles.ticketCard}>
+            <MaskingTape position="top-left" width={38} height={12} />
+            <MaskingTape position="top-right" width={38} height={12} />
+            <Text style={styles.ticketLabel}>Digite o código mostrado no celular do anfitrião</Text>
+            <TextInput
+              value={code}
+              onChangeText={(t) => {
+                setCode(sanitizeRoomCode(t));
+                clearError();
+              }}
+              onFocus={() => setCodeFocused(true)}
+              onBlur={() => setCodeFocused(false)}
+              placeholder="RODA7"
+              placeholderTextColor={COLORS.textMuted}
+              autoCapitalize="characters"
+              maxLength={5}
+              onSubmitEditing={handleJoin}
+              style={[styles.codeInput, codeFocused && styles.codeInputFocused]}
+            />
+          </View>
+
+          {preview && preview.exists ? (
+            <View
+              style={[
+                styles.previewCard,
+                {
+                  backgroundColor:
+                    preview.gameType === 'IMPOSTOR' ? COLORS.impostorSurface : '#E7F5F2',
+                },
+              ]}
+            >
+              <Text style={styles.previewGame}>
+                {preview.gameType === 'IMPOSTOR' ? 'Quem é o Impostor?' : 'Adedonha / Stop!'}
+              </Text>
+              <Text style={styles.previewMeta}>
+                Anfitrião: {preview.hostNickname} · {preview.playerCount}/{preview.maxPlayers} jogadores
               </Text>
             </View>
-          </View>
-          <Text style={styles.editLink}>Alterar</Text>
-        </Pressable>
+          ) : code.length === 5 && preview && !preview.exists ? (
+            <View style={styles.errorRow}>
+              <Icon name="alert-circle" size={16} color={COLORS.danger} />
+              <Text style={styles.errorText}>
+                Nenhuma sala ativa encontrada com o código {code}.
+              </Text>
+            </View>
+          ) : null}
 
-        <NarodaButton
-          label="Entrar na sala"
-          loading={joining}
-          disabled={code.length !== 5}
-          onPress={handleJoin}
-          style={{ marginTop: SPACING.xl }}
-        />
+          {lastError ? (
+            <View style={styles.errorRow}>
+              <Icon name="alert-circle" size={16} color={COLORS.danger} />
+              <Text style={styles.errorText}>{lastError}</Text>
+            </View>
+          ) : null}
+
+          {/* Perfil com Avatar Personalizado */}
+          <Pressable
+            onPress={() => setProfileModalOpen(true)}
+            style={({ pressed }) => [styles.profileRow, pressed && { opacity: 0.88 }]}
+          >
+            <View style={styles.profileLeft}>
+              <AvatarView avatar={avatar} size={52} rounded bordered />
+              <View>
+                <Text style={styles.profileMeta}>Entrando como</Text>
+                <Text style={styles.profileHighlight}>
+                  {nickname || 'Definir apelido'}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.editBadge}>
+              <Text style={styles.editLink}>Trocar avatar ✏️</Text>
+            </View>
+          </Pressable>
+
+          <NarodaButton
+            label="ENTRAR NA SALA!"
+            rightEmoji="🚀"
+            pill
+            loading={joining}
+            disabled={code.length !== 5}
+            onPress={handleJoin}
+            style={{ marginTop: SPACING.xl }}
+          />
+        </ScrollView>
       </View>
 
       <ProfileModal
@@ -199,70 +216,82 @@ export default function JoinRoomScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bgPrimary },
-  container: {
+  safe: {
     flex: 1,
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.xl,
-    paddingBottom: SPACING.xxxl,
-    maxWidth: 520,
+    minHeight: 0,
+    backgroundColor: COLORS.frameBackdrop,
+  },
+  paperSheet: {
+    flex: 1,
+    minHeight: 0,
     width: '100%',
+    maxWidth: 580,
     alignSelf: 'center',
+    backgroundColor: COLORS.bgPrimary,
   },
-  title: {
-    fontFamily: FONT_FAMILY.display,
-    color: COLORS.textPrimary,
-    fontSize: 32,
-    fontWeight: '800',
-    letterSpacing: -0.7,
+  container: {
+    paddingHorizontal: SPACING.xl,
+    paddingTop: SPACING.lg,
+    paddingBottom: SPACING.xxxl,
+    width: '100%',
   },
-  subtitle: {
+  ticketCard: {
+    backgroundColor: COLORS.bgCard,
+    borderRadius: RADII.lg,
+    borderWidth: 2.5,
+    borderColor: COLORS.ink,
+    padding: SPACING.xl,
+    marginTop: SPACING.md,
+    position: 'relative',
+    ...sketchShadow(3),
+  },
+  ticketLabel: {
     fontFamily: FONT_FAMILY.body,
     color: COLORS.textSecondary,
-    fontSize: 15,
-    lineHeight: 21,
-    marginTop: 6,
-    marginBottom: SPACING.xl,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginBottom: SPACING.md,
   },
   codeInput: {
     fontFamily: FONT_FAMILY.mono,
     fontVariant: ['tabular-nums'],
-    backgroundColor: COLORS.bgCard,
-    borderRadius: RADII.lg,
-    borderWidth: 1.5,
-    borderColor: COLORS.borderStrong,
-    color: COLORS.textPrimary,
-    fontSize: 36,
+    backgroundColor: '#FFF7DF',
+    borderRadius: RADII.md,
+    borderWidth: 2.2,
+    borderColor: COLORS.ink,
+    color: COLORS.ink,
+    fontSize: 34,
     fontWeight: '800',
     letterSpacing: 10,
     textAlign: 'center',
-    paddingVertical: SPACING.xl,
-    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.lg,
+    paddingHorizontal: SPACING.md,
   },
   codeInputFocused: {
-    borderColor: COLORS.brandPrimary,
+    borderColor: COLORS.coral,
+    backgroundColor: COLORS.bgCard,
   },
   previewCard: {
-    backgroundColor: COLORS.bgCard,
-    borderColor: COLORS.border,
-    borderWidth: 1,
-    borderLeftWidth: 3,
+    borderColor: COLORS.ink,
+    borderWidth: 2,
     borderRadius: RADII.md,
     padding: SPACING.lg,
     marginTop: SPACING.md,
+    ...sketchShadow(2),
   },
   previewGame: {
     fontFamily: FONT_FAMILY.display,
-    color: COLORS.textPrimary,
-    fontSize: 18,
+    color: COLORS.ink,
+    fontSize: 19,
     fontWeight: '700',
-    letterSpacing: -0.2,
   },
   previewMeta: {
     fontFamily: FONT_FAMILY.body,
     color: COLORS.textSecondary,
     fontSize: 13,
-    marginTop: 3,
+    fontWeight: '700',
+    marginTop: 2,
     fontVariant: ['tabular-nums'],
   },
   errorRow: {
@@ -271,14 +300,16 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: SPACING.md,
     backgroundColor: COLORS.dangerSoft,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
     borderRadius: RADII.sm,
     padding: SPACING.md,
   },
   errorText: {
     fontFamily: FONT_FAMILY.body,
-    color: COLORS.textPrimary,
+    color: COLORS.ink,
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '700',
     flex: 1,
   },
   profileRow: {
@@ -286,36 +317,44 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: COLORS.bgCard,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: SPACING.lg,
-    marginTop: SPACING.xl,
+    borderRadius: RADII.lg,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
+    padding: SPACING.md,
+    marginTop: SPACING.lg,
+    gap: SPACING.sm,
+    ...sketchShadow(2),
   },
   profileLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-  },
-  profileEmoji: {
-    fontSize: 22,
+    flex: 1,
   },
   profileMeta: {
     fontFamily: FONT_FAMILY.body,
     color: COLORS.textMuted,
     fontSize: 12,
+    fontWeight: '700',
   },
   profileHighlight: {
-    fontFamily: FONT_FAMILY.body,
-    color: COLORS.textPrimary,
-    fontSize: 15,
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.ink,
+    fontSize: 18,
     fontWeight: '700',
-    marginTop: 1,
+  },
+  editBadge: {
+    backgroundColor: COLORS.amber,
+    borderWidth: 1.8,
+    borderColor: COLORS.ink,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   editLink: {
     fontFamily: FONT_FAMILY.body,
-    color: COLORS.brandPrimary,
-    fontSize: 14,
-    fontWeight: '700',
+    color: COLORS.ink,
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

@@ -3,8 +3,10 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
   AckResponse,
+  DEFAULT_AVATAR_STRING,
   ImpostorPrivateRole,
   RoomPublicState,
+  avatarFromSeed,
 } from '@naroda/shared';
 import { io, Socket } from 'socket.io-client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -94,12 +96,24 @@ describe('NaRoda Multiplayer E2E (NestJS + Socket.IO real)', () => {
     const createRes = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:create', {
       playerId: 'e2e-p1',
       nickname: 'Rafael',
-      avatar: '😎',
+      avatar: DEFAULT_AVATAR_STRING,
       gameType: 'ADEDONHA',
     });
     expect(createRes.ok).toBe(true);
     if (!createRes.ok) return;
     const roomCode = createRes.data.room.code;
+    expect(createRes.data.room.players[0].avatar).toBe(DEFAULT_AVATAR_STRING);
+
+    const updatedAvatar = avatarFromSeed('rafael-vip');
+    const profRes = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:update_profile', {
+      roomCode,
+      nickname: 'Rafael',
+      avatar: updatedAvatar,
+    });
+    expect(profRes.ok).toBe(true);
+    if (profRes.ok) {
+      expect(profRes.data.room.players[0].avatar).toBe(updatedAvatar);
+    }
 
     const j2 = await emitWithAck<{ room: RoomPublicState }>(c2, 'room:join', {
       roomCode,

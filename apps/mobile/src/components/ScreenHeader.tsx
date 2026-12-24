@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { COLORS, SPACING } from '../theme/tokens';
+import { COLORS, FONT_FAMILY, RADII, SPACING } from '../theme/tokens';
 import { Icon } from './Icon';
 
 interface ScreenHeaderProps {
@@ -44,16 +44,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingVertical: 6,
-    paddingRight: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADII.pill,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.bgCard,
   },
   backText: {
-    color: COLORS.textSecondary,
-    fontSize: 15,
-    fontWeight: '600',
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.ink,
+    fontSize: 14,
+    fontWeight: '800',
   },
   rightText: {
-    color: COLORS.textMuted,
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.textSecondary,
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '700',
   },
 });

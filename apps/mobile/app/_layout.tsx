@@ -8,7 +8,7 @@ import { useProfileStore } from '../src/stores/useProfileStore';
 import { COLORS } from '../src/theme/tokens';
 
 const GOOGLE_FONTS_HREF =
-  'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Onest:wght@400;500;600;700&display=swap';
+  'https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap';
 
 export default function RootLayout() {
   const hydrateProfile = useProfileStore((s) => s.hydrate);
@@ -47,17 +47,17 @@ export default function RootLayout() {
       style.id = 'naroda-web-base';
       style.textContent = `
         html, body, #root {
-          background-color: #0E0C0A;
-          color: #F5EFE6;
+          background-color: #FAF4E6;
+          color: #24201D;
           height: 100%;
           margin: 0;
-          font-family: "Onest", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+          font-family: "Nunito", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
           text-rendering: optimizeLegibility;
         }
         input, textarea, button { font-family: inherit; }
-        :focus-visible { outline: 2px solid #E85D2A; outline-offset: 2px; }
+        :focus-visible { outline: 2.5px solid #EE6C52; outline-offset: 2px; }
       `;
       document.head.appendChild(style);
     }
@@ -65,7 +65,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <Stack
         screenOptions={{
           headerShown: false,
