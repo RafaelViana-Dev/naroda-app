@@ -1,6 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -42,12 +44,19 @@ export default function RoomScreen() {
   const [customCategory, setCustomCategory] = useState('');
   const [hasSeenOnlineCard, setHasSeenOnlineCard] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [focusedCatId, setFocusedCatId] = useState<string | null>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [nowTick, setNowTick] = useState(Date.now());
   const [copiedMsg, setCopiedMsg] = useState(false);
 
   const answersRef = useRef<Record<string, string>>({});
   const inputRefs = useRef<Record<string, { focus: () => void } | null>>({});
   const lastRoundKeyRef = useRef<string>('');
+  const typingScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const gridOffsetYRef = useRef(0);
+  const rowOffsetsYRef = useRef<Record<number, number>>({});
+  const scrollFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollFocusTimer2Ref = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     answersRef.current = answers;
@@ -91,6 +100,8 @@ export default function RoomScreen() {
         }
         setAnswers(fresh);
         answersRef.current = fresh;
+        setFocusedCatId(null);
+        rowOffsetsYRef.current = {};
       }
     }
     if (room.gameType === 'IMPOSTOR' && room.impostor?.phase === 'ROLE_REVEAL') {
@@ -107,6 +118,71 @@ export default function RoomScreen() {
     const interval = setInterval(() => setNowTick(Date.now()), 500);
     return () => clearInterval(interval);
   }, []);
+
+  // Monitora altura do teclado no nativo e na web (visualViewport)
+  useEffect(() => {
+    const clearScrollTimers = () => {
+      if (scrollFocusTimerRef.current) {
+        clearTimeout(scrollFocusTimerRef.current);
+        scrollFocusTimerRef.current = null;
+      }
+      if (scrollFocusTimer2Ref.current) {
+        clearTimeout(scrollFocusTimer2Ref.current);
+        scrollFocusTimer2Ref.current = null;
+      }
+    };
+
+    if (Platform.OS === 'web') {
+      const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+      if (!vv) {
+        return clearScrollTimers;
+      }
+      const handleViewportChange = () => {
+        const heightDiff = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+        setKeyboardHeight(heightDiff > 80 ? heightDiff : 0);
+      };
+      vv.addEventListener('resize', handleViewportChange);
+      vv.addEventListener('scroll', handleViewportChange);
+      handleViewportChange();
+      return () => {
+        vv.removeEventListener('resize', handleViewportChange);
+        vv.removeEventListener('scroll', handleViewportChange);
+        clearScrollTimers();
+      };
+    }
+
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+      clearScrollTimers();
+    };
+  }, []);
+
+  const scrollToTypingRow = (rowIdx: number) => {
+    const runScroll = () => {
+      const rowY = rowOffsetsYRef.current[rowIdx] ?? 0;
+      const targetY = Math.max(0, gridOffsetYRef.current + rowY - 16);
+      typingScrollRef.current?.scrollTo({ y: targetY, animated: true });
+    };
+    if (scrollFocusTimerRef.current) {
+      clearTimeout(scrollFocusTimerRef.current);
+    }
+    if (scrollFocusTimer2Ref.current) {
+      clearTimeout(scrollFocusTimer2Ref.current);
+    }
+    runScroll();
+    scrollFocusTimerRef.current = setTimeout(runScroll, 120);
+    scrollFocusTimer2Ref.current = setTimeout(runScroll, 280);
+  };
 
   const handleLeave = async () => {
     await store.leaveRoom();
@@ -225,7 +301,7 @@ export default function RoomScreen() {
 
     return (
       <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           {renderHeader()}
           {renderBanners()}
 
@@ -704,7 +780,7 @@ export default function RoomScreen() {
       const aliveCount = imp.activePlayerIds.length - imp.eliminatedPlayerIds.length;
       return (
         <SafeAreaView style={styles.safe}>
-          <ScrollView contentContainerStyle={styles.container}>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
             {renderHeader()}
             {renderBanners()}
             <Text style={styles.phaseMeta}>
@@ -806,7 +882,7 @@ export default function RoomScreen() {
     const ranked = [...room.players].sort((a, b) => b.score - a.score);
     return (
       <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.container}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
           {renderHeader()}
           <Text style={styles.titleLg}>
             {res?.winner === 'CITIZENS'
@@ -922,13 +998,37 @@ export default function RoomScreen() {
       const validCount = ad.categories.length - invalidCats.length;
       const canStop = !frozen && invalidCats.length === 0;
       const secs = remainingSec(ad.typingEndsAt);
+      const isTypingFocused = !frozen && focusedCatId !== null;
+      const categoryRows: { cat: { id: string; name: string }; idx: number }[][] = [];
+      for (let i = 0; i < ad.categories.length; i += 2) {
+        const pair: { cat: { id: string; name: string }; idx: number }[] = [
+          { cat: ad.categories[i], idx: i },
+        ];
+        if (ad.categories[i + 1]) {
+          pair.push({ cat: ad.categories[i + 1], idx: i + 1 });
+        }
+        categoryRows.push(pair);
+      }
 
       return (
         <SafeAreaView style={styles.safe}>
-          <View style={{ flex: 1 }}>
+          <KeyboardAvoidingView
+            style={{ flex: 1, minHeight: 0 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
             <ScrollView
-              contentContainerStyle={[styles.container, { paddingBottom: 120 }]}
+              ref={typingScrollRef}
+              style={{ flex: 1, minHeight: 0 }}
+              contentContainerStyle={[
+                styles.typingContainer,
+                {
+                  paddingBottom: isTypingFocused
+                    ? Math.max(keyboardHeight + 140, 280)
+                    : SPACING.xxl,
+                },
+              ]}
               keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={true}
             >
               {renderHeader()}
               {renderBanners()}
@@ -951,144 +1051,193 @@ export default function RoomScreen() {
                 </View>
               </View>
 
-              <View style={{ gap: SPACING.md }}>
-                {ad.categories.map((cat, idx) => {
-                  const val = answers[cat.id] ?? '';
-                  const trimmed = val.trim();
-                  const wrongLetter =
-                    trimmed.length > 0 &&
-                    !startsWithNormalizedLetter(trimmed, ad.currentLetter);
-                  const valid = isValidAdedonhaAnswer(val, ad.currentLetter);
-                  return (
-                    <View key={cat.id} style={styles.fieldCard}>
-                      <View style={styles.fieldTop}>
-                        <Text style={styles.fieldLabel}>{cat.name}</Text>
-                        {valid ? (
-                          <View style={styles.fieldStatus}>
-                            <Icon name="check" size={14} color={COLORS.success} strokeWidth={2.4} />
-                            <Text style={{ color: COLORS.success, fontSize: 12, fontWeight: '600' }}>
-                              Válida
+              <View
+                style={styles.typingGrid}
+                onLayout={(e) => {
+                  gridOffsetYRef.current = e.nativeEvent.layout.y;
+                }}
+              >
+                {categoryRows.map((row, rowIdx) => (
+                  <View
+                    key={`row-${rowIdx}`}
+                    style={styles.typingGridRow}
+                    onLayout={(e) => {
+                      rowOffsetsYRef.current[rowIdx] = e.nativeEvent.layout.y;
+                    }}
+                  >
+                    {row.map(({ cat, idx }) => {
+                      const val = answers[cat.id] ?? '';
+                      const trimmed = val.trim();
+                      const wrongLetter =
+                        trimmed.length > 0 &&
+                        !startsWithNormalizedLetter(trimmed, ad.currentLetter);
+                      const valid = isValidAdedonhaAnswer(val, ad.currentLetter);
+                      const isFocused = focusedCatId === cat.id;
+                      const cardBorderColor = wrongLetter
+                        ? COLORS.warning
+                        : valid
+                          ? COLORS.success
+                          : isFocused
+                            ? COLORS.brandPrimary
+                            : 'rgba(232, 93, 42, 0.55)';
+                      const inputBorderColor = wrongLetter
+                        ? COLORS.warning
+                        : valid
+                          ? COLORS.success
+                          : isFocused
+                            ? COLORS.brandPrimary
+                            : 'rgba(232, 93, 42, 0.45)';
+
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          disabled={frozen}
+                          onPress={() => inputRefs.current[cat.id]?.focus()}
+                          style={[
+                            styles.typingCard,
+                            { borderColor: cardBorderColor },
+                            isFocused && styles.typingCardFocused,
+                            frozen && { opacity: 0.65 },
+                          ]}
+                        >
+                          <View style={styles.typingCardHeader}>
+                            <Text
+                              style={[
+                                styles.typingCardTitle,
+                                wrongLetter && { color: COLORS.warning },
+                                valid && { color: COLORS.success },
+                              ]}
+                              numberOfLines={2}
+                            >
+                              {cat.name}
                             </Text>
+                            {wrongLetter ? (
+                              <Text style={styles.typingCardHint}>
+                                Comece com {ad.currentLetter}
+                              </Text>
+                            ) : null}
                           </View>
-                        ) : wrongLetter ? (
-                          <View style={styles.fieldStatus}>
-                            <Icon name="alert-circle" size={14} color={COLORS.warning} />
-                            <Text style={{ color: COLORS.warning, fontSize: 12, fontWeight: '600' }}>
-                              Comece com {ad.currentLetter}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                      <TextInput
-                        ref={(el) => {
-                          inputRefs.current[cat.id] = el;
-                        }}
-                        editable={!frozen}
-                        value={val}
-                        onChangeText={(text) =>
-                          setAnswers((prev) => ({ ...prev, [cat.id]: text }))
-                        }
-                        placeholder={`${ad.currentLetter}...`}
-                        placeholderTextColor={COLORS.textMuted}
-                        returnKeyType={idx < ad.categories.length - 1 ? 'next' : 'done'}
-                        onSubmitEditing={() => {
-                          const next = ad.categories[idx + 1];
-                          if (next) inputRefs.current[next.id]?.focus();
-                        }}
-                        style={[
-                          styles.fieldInput,
-                          wrongLetter && { borderColor: COLORS.warning },
-                          valid && { borderColor: COLORS.success },
-                          frozen && { opacity: 0.6 },
-                        ]}
-                      />
-                    </View>
-                  );
-                })}
+                          <TextInput
+                            ref={(el) => {
+                              inputRefs.current[cat.id] = el;
+                            }}
+                            editable={!frozen}
+                            value={val}
+                            onChangeText={(text) =>
+                              setAnswers((prev) => ({ ...prev, [cat.id]: text }))
+                            }
+                            onFocus={() => {
+                              setFocusedCatId(cat.id);
+                              scrollToTypingRow(rowIdx);
+                            }}
+                            onBlur={() => {
+                              setFocusedCatId((prev) => (prev === cat.id ? null : prev));
+                            }}
+                            placeholder={`${ad.currentLetter}...`}
+                            placeholderTextColor={COLORS.textMuted}
+                            returnKeyType={idx < ad.categories.length - 1 ? 'next' : 'done'}
+                            blurOnSubmit={idx >= ad.categories.length - 1}
+                            onSubmitEditing={() => {
+                              const next = ad.categories[idx + 1];
+                              if (next) {
+                                inputRefs.current[next.id]?.focus();
+                              } else {
+                                Keyboard.dismiss();
+                              }
+                            }}
+                            style={[
+                              styles.typingInput,
+                              { borderColor: inputBorderColor },
+                            ]}
+                          />
+                        </Pressable>
+                      );
+                    })}
+                    {row.length === 1 ? <View style={styles.typingCardSpacer} /> : null}
+                  </View>
+                ))}
               </View>
             </ScrollView>
 
-            <View style={styles.stopFooter}>
-              <NarodaButton
-                label={
-                  frozen
-                    ? 'STOP acionado'
-                    : canStop
-                      ? 'STOP!'
-                      : `Faltam ${invalidCats.length} ${invalidCats.length === 1 ? 'categoria' : 'categorias'}`
-                }
-                icon={canStop || frozen ? 'hand' : undefined}
-                disabled={!canStop}
-                variant={canStop ? 'danger' : 'secondary'}
-                onPress={() => {
-                  void triggerHapticSuccess();
-                  void store.callAdedonhaStop(answers);
-                }}
-              />
+            <View
+              style={[
+                styles.stopFooter,
+                isTypingFocused && styles.stopFooterCompact,
+              ]}
+            >
+              <View style={styles.stopFooterInner}>
+                <NarodaButton
+                  label={
+                    frozen
+                      ? 'STOP acionado'
+                      : canStop
+                        ? 'STOP!'
+                        : `Faltam ${invalidCats.length} ${invalidCats.length === 1 ? 'categoria' : 'categorias'}`
+                  }
+                  icon={canStop || frozen ? 'hand' : undefined}
+                  disabled={!canStop}
+                  variant={canStop ? 'danger' : 'secondary'}
+                  size={isTypingFocused ? 'sm' : 'md'}
+                  onPress={() => {
+                    void triggerHapticSuccess();
+                    void store.callAdedonhaStop(answers);
+                  }}
+                />
+              </View>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       );
     }
 
     if (ad.phase === 'REVIEW_AND_VOTING') {
       const review = ad.reviews[ad.currentReviewIndex];
-      const isLastCat = ad.currentReviewIndex >= ad.reviews.length - 1;
+      const activeIds = ad.activePlayerIds;
+      const connectedActiveIds = room.players
+        .filter((p) => p.connectionStatus === 'CONNECTED' && activeIds.includes(p.playerId))
+        .map((p) => p.playerId);
+      const requiredIds = connectedActiveIds.length > 0 ? connectedActiveIds : activeIds;
+      const readyCount = requiredIds.filter((id) =>
+        ad.readyNextCategoryPlayerIds.includes(id),
+      ).length;
+      const totalNeeded = requiredIds.length;
+      const isActivePlayer = activeIds.includes(playerId);
+      const myReady = ad.readyNextCategoryPlayerIds.includes(playerId);
+
       return (
         <SafeAreaView style={styles.safe}>
-          <ScrollView contentContainerStyle={styles.container}>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
             {renderHeader()}
             {renderBanners()}
             <Text style={styles.phaseMeta}>
               Categoria {ad.currentReviewIndex + 1} de {ad.reviews.length} · Letra {ad.currentLetter}
             </Text>
             <Text style={styles.titleLg}>{review?.categoryName}</Text>
-            <Text style={styles.subtitle}>
-              Todas entram como válidas. Conteste respostas absurdas se precisar.
-            </Text>
 
             <View style={{ gap: SPACING.sm, marginTop: SPACING.lg }}>
               {review?.groups.map((group) => {
                 const iAmAuthor = group.entries.some((e) => e.playerId === playerId);
                 const iRejected = group.rejectVoterIds.includes(playerId);
                 const pts = group.entries[0]?.points ?? 0;
-                const stripeColor =
-                  !group.isValidFormat || group.isRejected
-                    ? COLORS.danger
-                    : group.inDispute
-                      ? COLORS.warning
-                      : group.isDuplicate
-                        ? COLORS.gameWhoAmI
-                        : COLORS.success;
+                const authors = group.entries.map((e) => e.nickname).join(', ');
+                const ptsLabel = `${pts} ${pts === 1 ? 'pt' : 'pts'}`;
 
                 return (
                   <View
                     key={group.normalizedAnswer}
                     style={[
                       styles.reviewGroupCard,
-                      { borderLeftColor: stripeColor },
-                      (!group.isValidFormat || group.isRejected) && { opacity: 0.7 },
+                      (!group.isValidFormat || pts === 0) && { opacity: 0.7 },
                     ]}
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.reviewWord}>{group.displayAnswer}</Text>
                       <Text style={styles.reviewAuthors}>
-                        {group.entries.map((e) => e.nickname).join(', ')}
-                      </Text>
-                      <Text style={styles.reviewMeta}>
-                        {!group.isValidFormat
-                          ? 'Inválida · 0 pts'
-                          : group.isRejected
-                            ? 'Anulada pela roda · 0 pts'
-                            : group.inDispute
-                              ? 'Em disputa · anfitrião decide'
-                              : group.isDuplicate
-                                ? `Repetida · ${pts} pts cada`
-                                : `Única · ${pts} pts`}
+                        {authors} · {ptsLabel}
                       </Text>
                     </View>
 
-                    {group.isValidFormat && !iAmAuthor ? (
+                    {group.isValidFormat && !iAmAuthor && isActivePlayer ? (
                       <Pressable
                         onPress={() =>
                           void store.toggleAdedonhaReject(
@@ -1096,70 +1245,38 @@ export default function RoomScreen() {
                             group.normalizedAnswer,
                           )
                         }
-                        style={[styles.rejectBtn, iRejected && styles.rejectBtnActive]}
+                        style={[styles.contestBtn, iRejected && styles.contestBtnActive]}
                       >
-                        <Icon
-                          name="thumbs-down"
-                          size={15}
-                          color={iRejected ? COLORS.danger : COLORS.textSecondary}
-                        />
                         <Text
                           style={[
-                            styles.rejectText,
-                            iRejected && { color: COLORS.danger },
+                            styles.contestBtnText,
+                            iRejected && styles.contestBtnTextActive,
                           ]}
                         >
-                          {group.rejectVoterIds.length}
+                          {iRejected ? 'Contestada' : 'Contestar'}
                         </Text>
                       </Pressable>
-                    ) : null}
-
-                    {group.inDispute && isHost ? (
-                      <View style={styles.disputeRow}>
-                        <Pressable
-                          onPress={() =>
-                            void store.resolveAdedonhaDispute(
-                              review.categoryId,
-                              group.normalizedAnswer,
-                              false,
-                            )
-                          }
-                          style={[styles.disputeBtn, { backgroundColor: COLORS.successSoft }]}
-                        >
-                          <Icon name="check" size={16} color={COLORS.success} strokeWidth={2.4} />
-                        </Pressable>
-                        <Pressable
-                          onPress={() =>
-                            void store.resolveAdedonhaDispute(
-                              review.categoryId,
-                              group.normalizedAnswer,
-                              true,
-                            )
-                          }
-                          style={[styles.disputeBtn, { backgroundColor: COLORS.dangerSoft }]}
-                        >
-                          <Icon name="x" size={16} color={COLORS.danger} strokeWidth={2.4} />
-                        </Pressable>
-                      </View>
                     ) : null}
                   </View>
                 );
               })}
             </View>
 
-            {isHost ? (
-              <NarodaButton
-                label={isLastCat ? 'Ver placar' : 'Próxima categoria'}
-                iconRight="arrow-right"
-                accentColor={COLORS.gameAdedonha}
-                onPress={() => void store.nextAdedonhaCategory()}
-                style={{ marginTop: SPACING.xl }}
-              />
-            ) : (
-              <Text style={styles.waitingHostText}>
-                Aguardando o anfitrião avançar.
-              </Text>
-            )}
+            <NarodaButton
+              label={
+                myReady
+                  ? `Aguardando outros (${readyCount}/${totalNeeded})`
+                  : readyCount > 0
+                    ? `Avançar (${readyCount}/${totalNeeded})`
+                    : 'Avançar'
+              }
+              icon={myReady ? 'check' : undefined}
+              iconRight={!myReady ? 'arrow-right' : undefined}
+              disabled={!isActivePlayer || myReady}
+              accentColor={COLORS.gameAdedonha}
+              onPress={() => void store.nextAdedonhaCategory()}
+              style={{ marginTop: SPACING.xl }}
+            />
           </ScrollView>
         </SafeAreaView>
       );
@@ -1180,7 +1297,7 @@ export default function RoomScreen() {
 
     return (
       <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.container}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
           {renderHeader()}
           <Text style={styles.phaseMeta}>
             {isFinished
@@ -1263,7 +1380,7 @@ export default function RoomScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bgPrimary },
+  safe: { flex: 1, minHeight: 0, backgroundColor: COLORS.bgPrimary },
   container: {
     paddingHorizontal: SPACING.xl,
     paddingTop: SPACING.xl,
@@ -1744,44 +1861,88 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
-  fieldCard: { gap: 6 },
-  fieldTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  fieldStatus: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  fieldLabel: {
-    fontFamily: FONT_FAMILY.body,
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  fieldInput: {
-    fontFamily: FONT_FAMILY.body,
-    backgroundColor: COLORS.bgCard,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    color: COLORS.textPrimary,
-    fontSize: 17,
-    fontWeight: '600',
+  typingContainer: {
     paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.lg,
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  typingGrid: {
+    gap: SPACING.sm,
+  },
+  typingGridRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  typingCard: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 112,
+    backgroundColor: COLORS.bgCard,
+    borderRadius: RADII.lg,
+    borderWidth: 1.5,
+    paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.md,
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  typingCardFocused: {
+    backgroundColor: COLORS.bgElevated,
+  },
+  typingCardSpacer: {
+    flex: 1,
+    minWidth: 0,
+  },
+  typingCardHeader: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 32,
+  },
+  typingCardTitle: {
+    fontFamily: FONT_FAMILY.display,
+    color: COLORS.brandPrimary,
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+    textAlign: 'center',
+  },
+  typingCardHint: {
+    fontFamily: FONT_FAMILY.body,
+    color: COLORS.warning,
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  typingInput: {
+    fontFamily: FONT_FAMILY.body,
+    backgroundColor: COLORS.bgPrimary,
+    borderRadius: RADII.sm,
+    borderWidth: 1.5,
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontWeight: '600',
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 10,
+    minHeight: 44,
+    textAlign: 'center',
   },
   stopFooter: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: SPACING.lg,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
     backgroundColor: COLORS.bgPrimary,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
+  },
+  stopFooterCompact: {
+    paddingVertical: SPACING.sm,
+  },
+  stopFooterInner: {
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
   },
 
   reviewGroupCard: {
@@ -1792,7 +1953,6 @@ const styles = StyleSheet.create({
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderLeftWidth: 3,
     padding: SPACING.lg,
   },
   reviewWord: {
@@ -1808,44 +1968,28 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
-  reviewMeta: {
-    fontFamily: FONT_FAMILY.body,
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '500',
-    marginTop: 3,
-  },
-  rejectBtn: {
-    flexDirection: 'row',
+  contestBtn: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    minWidth: 56,
-    minHeight: 42,
+    minHeight: 40,
+    paddingHorizontal: SPACING.md,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.bgElevated,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 10,
+    borderColor: COLORS.borderStrong,
   },
-  rejectBtnActive: {
+  contestBtnActive: {
     backgroundColor: COLORS.dangerSoft,
-    borderColor: 'rgba(217, 70, 62, 0.45)',
+    borderColor: 'rgba(217, 70, 62, 0.5)',
   },
-  rejectText: {
-    fontFamily: FONT_FAMILY.mono,
-    fontVariant: ['tabular-nums'],
+  contestBtnText: {
+    fontFamily: FONT_FAMILY.body,
     color: COLORS.textPrimary,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
-  disputeRow: { flexDirection: 'row', gap: 6 },
-  disputeBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: RADII.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+  contestBtnTextActive: {
+    color: COLORS.danger,
   },
 
   podiumHeader: {

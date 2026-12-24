@@ -92,6 +92,7 @@ export class RoomsGateway
         if (room) {
           this.roomStore.markDisconnected(room, session.playerId);
           this.scheduleDisconnectGuards(room, session.playerId);
+          this.reconcileAdedonhaAfterPlayerExit(room);
           this.broadcastRoomState(room);
         }
       }
@@ -209,6 +210,7 @@ export class RoomsGateway
       if (hostMigrated) {
         this.server.to(room.code).emit('room:host_migrated', hostMigrated);
       }
+      this.reconcileAdedonhaAfterPlayerExit(room);
       this.broadcastRoomState(room);
     }
     return { ok: true, data: null };
@@ -275,6 +277,7 @@ export class RoomsGateway
       }
     }
     this.roomStore.removePlayerVoluntarily(room, targetPlayerId);
+    this.reconcileAdedonhaAfterPlayerExit(room);
     this.broadcastRoomState(room);
     return { ok: true, data: null };
   }
@@ -604,19 +607,24 @@ export class RoomsGateway
     @MessageBody() raw: unknown,
   ): AckResponse<null> {
     const parsed = RoomCodeOnlySchema.safeParse(raw);
-    if (!parsed.success) {
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
       return this.fail('VALIDATION_ERROR', 'Código inválido.');
     }
-    const check = this.requireHostRoom(client, parsed.data.roomCode);
-    if (!check.ok) {
-      return check;
-    }
-    const { room } = check;
-    if (!room.adedonha) {
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.adedonha) {
       return this.fail('INVALID_PHASE', 'Partida não encontrada.');
     }
-    const { isFinalRound } = AdedonhaEngine.nextCategory(room.adedonha, room.players);
-    if (isFinalRound) {
+    const result = AdedonhaEngine.confirmNextCategory(
+      room.adedonha,
+      session.playerId,
+      room.players,
+      this.roomStore.getConnectedActiveIds(room),
+    );
+    if (!result.ok) {
+      return this.fail(result.code, result.message);
+    }
+    if (result.movedToScoreboard && result.isFinalRound) {
       room.status = 'FINISHED';
     }
     room.updatedAt = Date.now();
@@ -860,6 +868,41 @@ export class RoomsGateway
         }
       }, DISCONNECT_GRACE_MS);
       room.timers.missingImpostor.unref();
+    }
+  }
+
+  private reconcileAdedonhaAfterPlayerExit(room: InternalRoom): void {
+    if (!room.adedonha) {
+      return;
+    }
+    const connectedActiveIds = this.roomStore.getConnectedActiveIds(room);
+    if (room.adedonha.phase === 'STOP_FREEZING') {
+      if (
+        connectedActiveIds.length > 0 &&
+        connectedActiveIds.every((id) => room.adedonha?.submissions.has(id))
+      ) {
+        if (room.timers.collect) {
+          clearTimeout(room.timers.collect);
+          room.timers.collect = undefined;
+        }
+        AdedonhaEngine.finalizeCollection(room.adedonha, room.players, connectedActiveIds);
+        room.updatedAt = Date.now();
+      }
+      return;
+    }
+    if (room.adedonha.phase === 'REVIEW_AND_VOTING') {
+      for (const review of room.adedonha.reviews) {
+        AdedonhaEngine.recalculateReviewPoints(review, connectedActiveIds);
+      }
+      const { movedToScoreboard, isFinalRound } = AdedonhaEngine.tryAdvanceCategoryIfAllReady(
+        room.adedonha,
+        room.players,
+        connectedActiveIds,
+      );
+      if (movedToScoreboard && isFinalRound) {
+        room.status = 'FINISHED';
+      }
+      room.updatedAt = Date.now();
     }
   }
 

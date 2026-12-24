@@ -224,6 +224,8 @@ export interface AdedonhaPublicState {
   stoppedByNickname: string | null;
   stopReason: 'PLAYER_STOP' | 'TIMER_EXPIRED' | null;
   submittedPlayerIds: string[];
+  activePlayerIds: string[];
+  readyNextCategoryPlayerIds: string[];
   currentReviewIndex: number;
   reviews: AdedonhaCategoryReview[];
   roundScores: AdedonhaRoundPlayerScore[];

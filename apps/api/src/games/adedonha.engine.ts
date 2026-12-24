@@ -28,6 +28,7 @@ export interface InternalAdedonhaState {
   stoppedByNickname: string | null;
   stopReason: 'PLAYER_STOP' | 'TIMER_EXPIRED' | null;
   submissions: Map<string, Record<string, string>>;
+  readyNextCategoryPlayerIds: Set<string>;
   currentReviewIndex: number;
   reviews: AdedonhaCategoryReview[];
   roundScores: AdedonhaRoundPlayerScore[];
@@ -35,6 +36,8 @@ export interface InternalAdedonhaState {
 }
 
 export class AdedonhaEngine {
+  static readonly CONTEST_PENALTY_POINTS = 2;
+
   static pickLetter(
     alphabetMode: AdedonhaRoomSettings['alphabetMode'],
     usedLetters: readonly string[],
@@ -76,6 +79,7 @@ export class AdedonhaEngine {
       stoppedByNickname: null,
       stopReason: null,
       submissions: new Map<string, Record<string, string>>(),
+      readyNextCategoryPlayerIds: new Set<string>(),
       currentReviewIndex: 0,
       reviews: [],
       roundScores: [],
@@ -273,6 +277,7 @@ export class AdedonhaEngine {
 
     state.phase = 'REVIEW_AND_VOTING';
     state.collectDeadlineMs = null;
+    state.readyNextCategoryPlayerIds.clear();
     state.currentReviewIndex = 0;
     state.reviews = reviews;
   }
@@ -298,17 +303,14 @@ export class AdedonhaEngine {
       group.eligibleVoterCount = eligibleIds.length;
       group.rejectVoterIds = group.rejectVoterIds.filter((id) => eligibleIds.includes(id));
 
-      if (eligibleIds.length === 1) {
-        // Partida 1v1 (2 jogadores): contestação marca Em Disputa até decisão do Host
-        group.inDispute = group.rejectVoterIds.length >= 1 && !group.isRejected;
-      } else {
-        group.inDispute = false;
-        const quorum = eligibleIds.length > 0 ? Math.ceil(eligibleIds.length / 2) : Infinity;
-        group.isRejected = group.rejectVoterIds.length >= quorum;
-      }
-
       group.isDuplicate = group.entries.length >= 2;
-      const points = group.isRejected ? 0 : group.isDuplicate ? 5 : 10;
+      const basePoints = group.isDuplicate ? 5 : 10;
+      const points = Math.max(
+        0,
+        basePoints - group.rejectVoterIds.length * AdedonhaEngine.CONTEST_PENALTY_POINTS,
+      );
+      group.inDispute = false;
+      group.isRejected = points === 0 && group.rejectVoterIds.length > 0;
       for (const entry of group.entries) {
         entry.points = points;
       }
@@ -373,6 +375,44 @@ export class AdedonhaEngine {
     return { ok: true };
   }
 
+  static confirmNextCategory(
+    state: InternalAdedonhaState,
+    playerId: string,
+    players: PlayerInRoom[],
+    connectedActiveIds: readonly string[],
+  ):
+    | { ok: true; advanced: boolean; movedToScoreboard: boolean; isFinalRound: boolean }
+    | { ok: false; code: 'INVALID_PHASE' | 'UNAUTHORIZED'; message: string } {
+    if (state.phase !== 'REVIEW_AND_VOTING') {
+      return { ok: false, code: 'INVALID_PHASE', message: 'A conferência não está ativa.' };
+    }
+    if (!state.activePlayerIds.includes(playerId)) {
+      return { ok: false, code: 'UNAUTHORIZED', message: 'Apenas jogadores da rodada podem avançar.' };
+    }
+    state.readyNextCategoryPlayerIds.add(playerId);
+    const res = AdedonhaEngine.tryAdvanceCategoryIfAllReady(state, players, connectedActiveIds);
+    return { ok: true, ...res };
+  }
+
+  static tryAdvanceCategoryIfAllReady(
+    state: InternalAdedonhaState,
+    players: PlayerInRoom[],
+    connectedActiveIds: readonly string[],
+  ): { advanced: boolean; movedToScoreboard: boolean; isFinalRound: boolean } {
+    if (state.phase !== 'REVIEW_AND_VOTING') {
+      return { advanced: false, movedToScoreboard: false, isFinalRound: false };
+    }
+    const requiredIds = connectedActiveIds.length > 0 ? connectedActiveIds : state.activePlayerIds;
+    if (
+      requiredIds.length > 0 &&
+      requiredIds.every((id) => state.readyNextCategoryPlayerIds.has(id))
+    ) {
+      const res = AdedonhaEngine.nextCategory(state, players);
+      return { advanced: true, ...res };
+    }
+    return { advanced: false, movedToScoreboard: false, isFinalRound: false };
+  }
+
   static nextCategory(
     state: InternalAdedonhaState,
     players: PlayerInRoom[],
@@ -380,6 +420,7 @@ export class AdedonhaEngine {
     if (state.phase !== 'REVIEW_AND_VOTING') {
       return { movedToScoreboard: false, isFinalRound: false };
     }
+    state.readyNextCategoryPlayerIds.clear();
     if (state.currentReviewIndex < state.reviews.length - 1) {
       state.currentReviewIndex += 1;
       return { movedToScoreboard: false, isFinalRound: false };
@@ -438,6 +479,8 @@ export class AdedonhaEngine {
       stoppedByNickname: state.stoppedByNickname,
       stopReason: state.stopReason,
       submittedPlayerIds: Array.from(state.submissions.keys()),
+      activePlayerIds: [...state.activePlayerIds],
+      readyNextCategoryPlayerIds: Array.from(state.readyNextCategoryPlayerIds),
       currentReviewIndex: state.currentReviewIndex,
       reviews: state.reviews.map((r) => ({
         ...r,

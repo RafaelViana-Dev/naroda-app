@@ -183,6 +183,54 @@ describe('NaRoda Multiplayer E2E (NestJS + Socket.IO real)', () => {
     });
     const reviewRoom = await reviewPromise;
     expect(reviewRoom.adedonha?.reviews).toHaveLength(4);
+    expect(reviewRoom.adedonha?.currentReviewIndex).toBe(0);
+
+    // Contestação reduz 2 pontos da palavra única de c3 (10 -> 8)
+    const c3Group = reviewRoom.adedonha!.reviews[0].groups.find((g) =>
+      g.entries.some((e) => e.playerId === 'e2e-p3'),
+    )!;
+    const contestStatePromise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) =>
+        r.adedonha?.reviews[0].groups.find((g) => g.normalizedAnswer === c3Group.normalizedAnswer)
+          ?.entries[0].points === 8,
+    );
+    const contestAck = await emitWithAck(c1, 'adedonha:toggle_reject', {
+      roomCode,
+      categoryId: reviewRoom.adedonha!.reviews[0].categoryId,
+      normalizedAnswer: c3Group.normalizedAnswer,
+    });
+    expect(contestAck.ok).toBe(true);
+    await contestStatePromise;
+
+    // Avançar categoria exige confirmação de todos os 3 jogadores conectados
+    const ready1Promise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) => r.adedonha?.readyNextCategoryPlayerIds.length === 1,
+    );
+    expect((await emitWithAck(c1, 'adedonha:next_category', { roomCode })).ok).toBe(true);
+    const afterReady1 = await ready1Promise;
+    expect(afterReady1.adedonha?.currentReviewIndex).toBe(0);
+
+    const ready2Promise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) => r.adedonha?.readyNextCategoryPlayerIds.length === 2,
+    );
+    expect((await emitWithAck(c2, 'adedonha:next_category', { roomCode })).ok).toBe(true);
+    const afterReady2 = await ready2Promise;
+    expect(afterReady2.adedonha?.currentReviewIndex).toBe(0);
+
+    const nextCatPromise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) => r.adedonha?.currentReviewIndex === 1,
+    );
+    expect((await emitWithAck(c3, 'adedonha:next_category', { roomCode })).ok).toBe(true);
+    const afterReady3 = await nextCatPromise;
+    expect(afterReady3.adedonha?.readyNextCategoryPlayerIds).toHaveLength(0);
 
     // Volta ao Lobby e testa Quem é o Impostor?
     const lobbyAck = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:back_to_lobby', {

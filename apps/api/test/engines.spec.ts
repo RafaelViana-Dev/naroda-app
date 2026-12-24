@@ -151,12 +151,27 @@ describe('AdedonhaEngine', () => {
     AdedonhaEngine.finalizeCollection(state, players, ['p-1', 'p-2', 'p-3']);
     expect(state.phase).toBe('REVIEW_AND_VOTING');
 
-    // Contestar "Armário" na categoria Comida (cat-3)
+    // Contestar "Armário" na categoria Comida (cat-3) — cada desaprovação reduz 2 pontos
     expect(AdedonhaEngine.toggleReject(state, 'p-1', 'cat-3', 'armario', ['p-1', 'p-2', 'p-3']).ok).toBe(true);
     const comidaReview = state.reviews.find((r) => r.categoryId === 'cat-3')!;
     const armarioGroup = comidaReview.groups.find((g) => g.normalizedAnswer === 'armario')!;
-    expect(armarioGroup.isRejected).toBe(true);
-    expect(armarioGroup.entries[0].points).toBe(0);
+    expect(armarioGroup.isRejected).toBe(false);
+    expect(armarioGroup.entries[0].points).toBe(8);
+
+    expect(AdedonhaEngine.toggleReject(state, 'p-3', 'cat-3', 'armario', ['p-1', 'p-2', 'p-3']).ok).toBe(true);
+    expect(armarioGroup.entries[0].points).toBe(6);
+
+    // Desmarcar contestação restaura os 2 pontos
+    expect(AdedonhaEngine.toggleReject(state, 'p-3', 'cat-3', 'armario', ['p-1', 'p-2', 'p-3']).ok).toBe(true);
+    expect(armarioGroup.entries[0].points).toBe(8);
+
+    // Contestar palavra repetida "Águia"/"aguia" (5 -> 3 para ambos) e reverter
+    const animalReview = state.reviews.find((r) => r.categoryId === 'cat-2')!;
+    const aguiaGroup = animalReview.groups.find((g) => g.normalizedAnswer === 'aguia')!;
+    expect(AdedonhaEngine.toggleReject(state, 'p-3', 'cat-2', 'aguia', ['p-1', 'p-2', 'p-3']).ok).toBe(true);
+    expect(aguiaGroup.entries.map((e) => e.points)).toEqual([3, 3]);
+    expect(AdedonhaEngine.toggleReject(state, 'p-3', 'cat-2', 'aguia', ['p-1', 'p-2', 'p-3']).ok).toBe(true);
+    expect(aguiaGroup.entries.map((e) => e.points)).toEqual([5, 5]);
 
     // Avança pelas 4 categorias até o placar da rodada
     AdedonhaEngine.nextCategory(state, players);
@@ -168,9 +183,79 @@ describe('AdedonhaEngine', () => {
 
     // Ana: Nome(10) + Animal(5) + Comida(10) + CEP(5) = 30
     expect(players.find((p) => p.playerId === 'p-1')?.score).toBe(30);
-    // Beto: Nome(10) + Animal(5) + Comida(0 anulada) + CEP(5) = 20
-    expect(players.find((p) => p.playerId === 'p-2')?.score).toBe(20);
+    // Beto: Nome(10) + Animal(5) + Comida(8 com 1 contestação) + CEP(5) = 28
+    expect(players.find((p) => p.playerId === 'p-2')?.score).toBe(28);
     // Caio: Nome(10) + Animal(0 vazia) + Comida(10) + CEP(0 letra errada) = 20
     expect(players.find((p) => p.playerId === 'p-3')?.score).toBe(20);
+  });
+
+  it('aplica piso mínimo de 0 pontos após várias contestações', () => {
+    const players = makePlayers(['Ana', 'Beto', 'Caio', 'Duda', 'Eva', 'Léo']);
+    const settings = {
+      ...DEFAULT_ADEDONHA_SETTINGS,
+      selectedCategories: ['Nome', 'Animal', 'Comida', 'CEP (Lugar)'],
+      totalRounds: 3,
+    };
+    const allIds = players.map((p) => p.playerId);
+    const state = AdedonhaEngine.createRound(1, allIds, settings, []);
+    state.currentLetter = 'A';
+    AdedonhaEngine.enterTyping(state);
+    for (const id of allIds) {
+      AdedonhaEngine.submitAnswers(
+        state,
+        id,
+        { 'cat-1': id === 'p-1' ? 'Abacaxi' : `A${id.slice(2)}x`, 'cat-2': 'Arara', 'cat-3': 'Arroz', 'cat-4': 'Acre' },
+        allIds,
+      );
+    }
+    AdedonhaEngine.finalizeCollection(state, players, allIds);
+    const nomeReview = state.reviews.find((r) => r.categoryId === 'cat-1')!;
+    const group = nomeReview.groups.find((g) => g.normalizedAnswer === 'abacaxi')!;
+    for (const voterId of allIds.slice(1)) {
+      expect(AdedonhaEngine.toggleReject(state, voterId, 'cat-1', 'abacaxi', allIds).ok).toBe(true);
+    }
+    expect(group.entries[0].points).toBe(0);
+    expect(group.isRejected).toBe(true);
+    expect(group.inDispute).toBe(false);
+  });
+
+  it('exige todos os jogadores ativos conectados para avançar categoria e avança se o pendente desconectar', () => {
+    const players = makePlayers(['Ana', 'Beto', 'Caio']);
+    const settings = {
+      ...DEFAULT_ADEDONHA_SETTINGS,
+      selectedCategories: ['Nome', 'Animal', 'Comida', 'Cor'],
+      totalRounds: 3,
+    };
+    const state = AdedonhaEngine.createRound(1, ['p-1', 'p-2', 'p-3'], settings, []);
+    state.currentLetter = 'A';
+    AdedonhaEngine.enterTyping(state);
+    AdedonhaEngine.submitAnswers(state, 'p-1', { 'cat-1': 'Ana', 'cat-2': 'Arara', 'cat-3': 'Arroz', 'cat-4': 'Azul' }, ['p-1', 'p-2', 'p-3']);
+    AdedonhaEngine.submitAnswers(state, 'p-2', { 'cat-1': 'Arthur', 'cat-2': 'Anta', 'cat-3': 'Aveia', 'cat-4': 'Amarelo' }, ['p-1', 'p-2', 'p-3']);
+    AdedonhaEngine.submitAnswers(state, 'p-3', { 'cat-1': 'Alice', 'cat-2': 'Alce', 'cat-3': 'Azeite', 'cat-4': 'Amber' }, ['p-1', 'p-2', 'p-3']);
+    AdedonhaEngine.finalizeCollection(state, players, ['p-1', 'p-2', 'p-3']);
+
+    // 1/3 e 2/3 mantêm na categoria 0
+    const r1 = AdedonhaEngine.confirmNextCategory(state, 'p-1', players, ['p-1', 'p-2', 'p-3']);
+    expect(r1).toEqual({ ok: true, advanced: false, movedToScoreboard: false, isFinalRound: false });
+    expect(state.currentReviewIndex).toBe(0);
+
+    const r2 = AdedonhaEngine.confirmNextCategory(state, 'p-2', players, ['p-1', 'p-2', 'p-3']);
+    expect(r2).toEqual({ ok: true, advanced: false, movedToScoreboard: false, isFinalRound: false });
+    expect(state.currentReviewIndex).toBe(0);
+
+    // 3/3 avança para categoria 1 e limpa readyNextCategoryPlayerIds
+    const r3 = AdedonhaEngine.confirmNextCategory(state, 'p-3', players, ['p-1', 'p-2', 'p-3']);
+    expect(r3).toEqual({ ok: true, advanced: true, movedToScoreboard: false, isFinalRound: false });
+    expect(state.currentReviewIndex).toBe(1);
+    expect(state.readyNextCategoryPlayerIds.size).toBe(0);
+
+    // Desconexão do único pendente dispara avanço automático
+    AdedonhaEngine.confirmNextCategory(state, 'p-1', players, ['p-1', 'p-2', 'p-3']);
+    AdedonhaEngine.confirmNextCategory(state, 'p-2', players, ['p-1', 'p-2', 'p-3']);
+    expect(state.currentReviewIndex).toBe(1);
+    const afterDisconnect = AdedonhaEngine.tryAdvanceCategoryIfAllReady(state, players, ['p-1', 'p-2']);
+    expect(afterDisconnect).toEqual({ advanced: true, movedToScoreboard: false, isFinalRound: false });
+    expect(state.currentReviewIndex).toBe(2);
+    expect(state.readyNextCategoryPlayerIds.size).toBe(0);
   });
 });

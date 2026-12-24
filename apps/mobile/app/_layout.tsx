@@ -49,6 +49,8 @@ export default function RootLayout() {
         html, body, #root {
           background-color: #0E0C0A;
           color: #F5EFE6;
+          height: 100%;
+          margin: 0;
           font-family: "Onest", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;

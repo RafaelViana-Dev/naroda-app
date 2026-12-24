@@ -113,9 +113,9 @@
 | :--- | :--- | :--- |
 | `adedonha:call_stop` | `{ roomCode, answers: Record<string, string> }` | Revalida todas as categorias com `isValidAdedonhaAnswer`. Lock atômico em memória: apenas o primeiro `STOP!` válido vence e congela a rodada. |
 | `adedonha:submit_answers` | `{ roomCode, answers: Record<string, string> }` | Envio automático disparado pelos clientes ao receber `adedonha:stopped`. O servidor coleta por até `2.5s` (ou fecha na hora se todos `CONNECTED` enviarem). |
-| `adedonha:toggle_reject` | `{ roomCode, categoryId, normalizedAnswer }` | Alterna voto `👎` de contestação na categoria ativa. Recalcula `isRejected` ao vivo sobre os demais jogadores `CONNECTED`. |
+| `adedonha:toggle_reject` | `{ roomCode, categoryId, normalizedAnswer }` | Alterna contestação (`Contestar` / `Contestada`) na categoria ativa. Cada desaprovação reduz `2` pontos da palavra (piso mínimo `0`). |
 | `adedonha:resolve_dispute` | `{ roomCode, categoryId, normalizedAnswer, rejected: boolean }` | Apenas Host em partidas de 2 jogadores (1v1) quando a resposta fica `inDispute`. |
-| `adedonha:next_category` | `{ roomCode }` | Apenas Host durante `REVIEW_AND_VOTING`; avança para próxima categoria ou calcula `ROUND_SCOREBOARD` / `FINISHED`. |
+| `adedonha:next_category` | `{ roomCode }` | Qualquer jogador ativo durante `REVIEW_AND_VOTING`; registra confirmação em `readyNextCategoryPlayerIds` e avança automaticamente assim que todos os jogadores ativos conectados apertarem **Avançar**. |
 | `adedonha:next_round` | `{ roomCode }` | Apenas Host durante `ROUND_SCOREBOARD`; inicia próxima rodada (`LETTER_ROULETTE`). |
 
 ### 5.2 Servidor -> Cliente
