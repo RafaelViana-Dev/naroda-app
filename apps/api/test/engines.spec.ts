@@ -3,11 +3,20 @@ import {
   DEFAULT_ADEDONHA_SETTINGS,
   DEFAULT_CATALOG,
   DEFAULT_IMPOSTOR_SETTINGS,
+  DEFAULT_RUSH_SETTINGS,
+  RUSH_DASH_COST,
+  RUSH_MAG_SIZE,
+  RUSH_MAX_HP,
+  RUSH_MAX_STAMINA,
+  RUSH_MEDKIT_HEAL_AMOUNT,
+  RUSH_MEDKIT_HEAL_DURATION_MS,
+  RUSH_RELOAD_DURATION_MS,
   PlayerInRoom,
 } from '@naroda/shared';
 import { describe, expect, it } from 'vitest';
 import { AdedonhaEngine } from '../src/games/adedonha.engine';
 import { ImpostorEngine } from '../src/games/impostor.engine';
+import { RushEngine } from '../src/games/rush.engine';
 
 function makePlayers(names: string[]): PlayerInRoom[] {
   return names.map((nickname, idx) => ({
@@ -258,5 +267,170 @@ describe('AdedonhaEngine', () => {
     expect(afterDisconnect).toEqual({ advanced: true, movedToScoreboard: false, isFinalRound: false });
     expect(state.currentReviewIndex).toBe(2);
     expect(state.readyNextCategoryPlayerIds.size).toBe(0);
+  });
+});
+
+describe('RushEngine (Hora do Rush)', () => {
+  it('gerencia estamina (200), dash (-50), bloqueio abaixo de 50 e regeneração gradual', () => {
+    const players = makePlayers(['Ana', 'Beto']);
+    let now = 10_000;
+    const state = RushEngine.createMatch(
+      1,
+      players,
+      { ...DEFAULT_RUSH_SETTINGS, mapSelection: 'praca-churrasco' },
+      null,
+      now,
+      0,
+    );
+    expect(state.phase).toBe('PLAYING');
+
+    const ana = state.players.get('p-1')!;
+    expect(ana.hp).toBe(RUSH_MAX_HP);
+    expect(ana.stamina).toBe(RUSH_MAX_STAMINA);
+    expect(ana.ammo).toBe(RUSH_MAG_SIZE);
+
+    // 4 dashes consecutivos descontam exatamente 50 de estamina cada (com regen gradual entre ticks)
+    for (let i = 1; i <= 4; i += 1) {
+      const beforeDash = ana.stamina;
+      expect(RushEngine.handleAction(state, 'p-1', { action: 'DASH' }, now)).toBe(true);
+      expect(ana.stamina).toBe(beforeDash - RUSH_DASH_COST);
+      now += 400;
+      RushEngine.tick(state, players, now);
+    }
+
+    ana.stamina = 49;
+    ana.dashing = false;
+    ana.dashCooldownEndsAt = 0;
+    expect(RushEngine.handleAction(state, 'p-1', { action: 'DASH' }, now)).toBe(false);
+
+    // Estamina regenera gradualmente até liberar novo dash
+    for (let i = 0; i < 15; i += 1) {
+      now += 100;
+      RushEngine.tick(state, players, now);
+    }
+    expect(ana.stamina).toBeGreaterThan(50);
+    expect(RushEngine.handleAction(state, 'p-1', { action: 'DASH' }, now)).toBe(true);
+  });
+
+  it('gerencia pistola de 5 balas (40 dano), recarga automática e recarga manual infinita', () => {
+    const players = makePlayers(['Ana', 'Beto']);
+    let now = 10_000;
+    const state = RushEngine.createMatch(
+      1,
+      players,
+      { ...DEFAULT_RUSH_SETTINGS, mapSelection: 'praca-churrasco' },
+      null,
+      now,
+      0,
+    );
+    const ana = state.players.get('p-1')!;
+    const beto = state.players.get('p-2')!;
+    // Mantém Beto fora da linha de tiro durante o teste de carregador/recarga
+    ana.x = -6;
+    ana.z = 4.2;
+    beto.x = 0;
+    beto.z = -14;
+
+    for (let i = 0; i < 5; i += 1) {
+      expect(RushEngine.handleAction(state, 'p-1', { action: 'SHOOT', angle: 0 }, now)).toBe(true);
+      now += 260;
+    }
+    expect(ana.ammo).toBe(0);
+    expect(ana.reloading).toBe(true);
+    expect(RushEngine.handleAction(state, 'p-1', { action: 'SHOOT', angle: 0 }, now)).toBe(false);
+
+    // Após recarga, volta para 5 balas e permite recarga manual a qualquer momento
+    now += RUSH_RELOAD_DURATION_MS + 50;
+    RushEngine.tick(state, players, now);
+    expect(ana.ammo).toBe(5);
+    expect(ana.reloading).toBe(false);
+
+    expect(RushEngine.handleAction(state, 'p-1', { action: 'SHOOT', angle: 0 }, now)).toBe(true);
+    expect(ana.ammo).toBe(4);
+    expect(RushEngine.handleAction(state, 'p-1', { action: 'RELOAD' }, now)).toBe(true);
+    now += RUSH_RELOAD_DURATION_MS + 50;
+    RushEngine.tick(state, players, now);
+    expect(ana.ammo).toBe(5);
+
+    // Agora posiciona Beto na frente de Ana para validar 40 HP de dano por tiro
+    state.bullets = [];
+    beto.x = -1;
+    beto.z = 4.2;
+    beto.hp = RUSH_MAX_HP;
+    now += 300;
+    expect(RushEngine.handleAction(state, 'p-1', { action: 'SHOOT', angle: 0 }, now)).toBe(true);
+    for (let i = 0; i < 6; i += 1) {
+      now += 50;
+      RushEngine.tick(state, players, now);
+    }
+    expect(beto.hp).toBe(RUSH_MAX_HP - 40);
+  });
+
+  it('para personagem ao usar kit médico (+100 HP em 1,8s) e elimina 200 HP em exatamente 6,0s na zona', () => {
+    const players = makePlayers(['Ana', 'Beto']);
+    let now = 10_000;
+    const state = RushEngine.createMatch(
+      1,
+      players,
+      { ...DEFAULT_RUSH_SETTINGS, mapSelection: 'praca-churrasco' },
+      null,
+      now,
+      0,
+    );
+    const ana = state.players.get('p-1')!;
+    const beto = state.players.get('p-2')!;
+    ana.x = -5;
+    ana.z = 4.2;
+    beto.x = 0;
+    beto.z = 0;
+
+    // Kit médico: para personagem enquanto cura por 1.8s e soma +100 HP
+    ana.hp = 80;
+    ana.medkits = 1;
+    RushEngine.handleInput(state, 'p-1', { moveX: 1, moveZ: 0 });
+    expect(RushEngine.handleAction(state, 'p-1', { action: 'USE_MEDKIT' }, now)).toBe(true);
+    const startX = ana.x;
+    const startZ = ana.z;
+    now += 200;
+    RushEngine.tick(state, players, now);
+    expect(ana.x).toBe(startX);
+    expect(ana.z).toBe(startZ);
+    expect(ana.vx).toBe(0);
+    expect(ana.vz).toBe(0);
+
+    // Conclui os 1.8s (em passos de 200ms para não bater no clamp de 250ms)
+    for (let i = 0; i < 8; i += 1) {
+      now += 200;
+      RushEngine.tick(state, players, now);
+    }
+    expect(ana.hp).toBe(80 + RUSH_MEDKIT_HEAL_AMOUNT);
+    expect(ana.medkits).toBe(0);
+    expect(ana.healing).toBe(false);
+
+    // Zona: com 200 HP fora da zona, sobrevive até 5,9s e morre em exatamente 6,0s
+    ana.hp = RUSH_MAX_HP;
+    beto.hp = RUSH_MAX_HP;
+    beto.x = 0;
+    beto.z = 0;
+    ana.x = 16;
+    ana.z = 16;
+    state.startedAt = now - 185_000;
+    state.matchDurationSeconds = 210;
+    state.endsAt = now + 25_000;
+
+    for (let i = 0; i < 59; i += 1) {
+      now += 100;
+      RushEngine.tick(state, players, now);
+    }
+    expect(ana.alive).toBe(true);
+    expect(ana.hp).toBeGreaterThan(0);
+
+    now += 100;
+    RushEngine.tick(state, players, now);
+    expect(ana.alive).toBe(false);
+    expect(ana.hp).toBe(0);
+    expect(ana.eliminatedByZone).toBe(true);
+    expect(state.phase).toBe('FINISHED');
+    expect(state.winnerPlayerId).toBe('p-2');
   });
 });

@@ -26,11 +26,17 @@ import {
   RoomReconnectPayloadSchema,
   RoomUpdateProfileSchema,
   RoomUpdateSettingsSchema,
+  RushActionPayloadSchema,
+  RushInputPayloadSchema,
+  RUSH_MAX_PLAYERS,
+  RUSH_MIN_PLAYERS,
+  RUSH_TICK_MS,
 } from '@naroda/shared';
 import { Server, Socket } from 'socket.io';
 import { CatalogService } from '../catalog/catalog.service';
 import { AdedonhaEngine } from '../games/adedonha.engine';
 import { ImpostorEngine } from '../games/impostor.engine';
+import { RushEngine } from '../games/rush.engine';
 import {
   DISCONNECT_GRACE_MS,
   InternalRoom,
@@ -94,6 +100,7 @@ export class RoomsGateway
           this.roomStore.markDisconnected(room, session.playerId);
           this.scheduleDisconnectGuards(room, session.playerId);
           this.reconcileAdedonhaAfterPlayerExit(room);
+          this.reconcileRushAfterPlayerExit(room, session.playerId, false);
           this.broadcastRoomState(room);
         }
       }
@@ -212,6 +219,7 @@ export class RoomsGateway
         this.server.to(room.code).emit('room:host_migrated', hostMigrated);
       }
       this.reconcileAdedonhaAfterPlayerExit(room);
+      this.reconcileRushAfterPlayerExit(room, session.playerId, true);
       this.broadcastRoomState(room);
     }
     return { ok: true, data: null };
@@ -265,6 +273,7 @@ export class RoomsGateway
       gameType: parsed.data.gameType,
       impostorSettings: parsed.data.impostorSettings,
       adedonhaSettings: parsed.data.adedonhaSettings,
+      rushSettings: parsed.data.rushSettings,
     });
     this.broadcastRoomState(room);
     return { ok: true, data: { room: this.roomStore.toPublicState(room) } };
@@ -306,6 +315,7 @@ export class RoomsGateway
     }
     this.roomStore.removePlayerVoluntarily(room, targetPlayerId);
     this.reconcileAdedonhaAfterPlayerExit(room);
+    this.reconcileRushAfterPlayerExit(room, targetPlayerId, true);
     this.broadcastRoomState(room);
     return { ok: true, data: null };
   }
@@ -339,7 +349,8 @@ export class RoomsGateway
     if (!check.ok) {
       return check;
     }
-    const keepScores = check.room.gameType === 'IMPOSTOR';
+    const keepScores =
+      check.room.gameType === 'IMPOSTOR' || check.room.gameType === 'HORA_DO_RUSH';
     return this.startGameForRoom(check.room, !keepScores);
   }
 
@@ -693,6 +704,45 @@ export class RoomsGateway
   }
 
   // ==========================================
+  // Hora do Rush (Shooter 3D Top-Down Multiplayer)
+  // ==========================================
+
+  @SubscribeMessage('rush:input')
+  handleRushInput(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): void {
+    const parsed = RushInputPayloadSchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) return;
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.rush) return;
+    RushEngine.handleInput(room.rush, session.playerId, {
+      moveX: parsed.data.moveX,
+      moveZ: parsed.data.moveZ,
+      aimAngle: parsed.data.aimAngle,
+      isAiming: parsed.data.isAiming,
+    });
+  }
+
+  @SubscribeMessage('rush:action')
+  handleRushAction(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): void {
+    const parsed = RushActionPayloadSchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) return;
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.rush) return;
+    RushEngine.handleAction(room.rush, session.playerId, {
+      action: parsed.data.action,
+      angle: parsed.data.angle,
+      autoAim: parsed.data.autoAim,
+    });
+  }
+
+  // ==========================================
   // Auxiliares internos
   // ==========================================
 
@@ -701,11 +751,18 @@ export class RoomsGateway
     resetScores: boolean,
   ): Promise<AckResponse<{ room: RoomPublicState }>> {
     const activePlayers = this.roomStore.promoteWaitingPlayers(room);
-    const minRequired = room.gameType === 'IMPOSTOR' ? 3 : 2;
+    const minRequired =
+      room.gameType === 'IMPOSTOR' ? 3 : room.gameType === 'HORA_DO_RUSH' ? RUSH_MIN_PLAYERS : 2;
     if (activePlayers.length < minRequired) {
       return this.fail(
         'MIN_PLAYERS_NOT_MET',
         `São necessários pelo menos ${minRequired} jogadores conectados para iniciar.`,
+      );
+    }
+    if (room.gameType === 'HORA_DO_RUSH' && activePlayers.length > RUSH_MAX_PLAYERS) {
+      return this.fail(
+        'VALIDATION_ERROR',
+        `Hora do Rush suporta de ${RUSH_MIN_PLAYERS} a ${RUSH_MAX_PLAYERS} jogadores na arena.`,
       );
     }
 
@@ -726,6 +783,7 @@ export class RoomsGateway
     if (room.gameType === 'IMPOSTOR') {
       const catalog = await this.catalogService.getBootstrap();
       room.adedonha = null;
+      room.rush = null;
       room.impostorRoundCounter += 1;
       room.impostor = ImpostorEngine.createRound(
         room.impostorRoundCounter,
@@ -736,8 +794,29 @@ export class RoomsGateway
       );
       this.emitImpostorPrivateRoles(room);
       this.broadcastRoomState(room);
+    } else if (room.gameType === 'HORA_DO_RUSH') {
+      room.impostor = null;
+      room.adedonha = null;
+      room.rushRoundCounter += 1;
+      const countdownMs = Number(process.env.NARODA_RUSH_COUNTDOWN_MS ?? 3000);
+      room.rush = RushEngine.createMatch(
+        room.rushRoundCounter,
+        activePlayers,
+        room.rushSettings,
+        room.lastRushMapId,
+        Date.now(),
+        countdownMs,
+      );
+      room.lastRushMapId = room.rush.map.id;
+      this.broadcastRoomState(room);
+      this.server.to(room.code).emit(
+        'rush:snapshot',
+        RushEngine.toSnapshot(room.rush, room.code, Date.now(), false),
+      );
+      this.startRushLoop(room);
     } else {
       room.impostor = null;
+      room.rush = null;
       this.startAdedonhaRound(
         room,
         1,
@@ -747,6 +826,43 @@ export class RoomsGateway
     }
 
     return { ok: true, data: { room: this.roomStore.toPublicState(room) } };
+  }
+
+  private startRushLoop(room: InternalRoom): void {
+    if (room.timers.rushTick) {
+      clearInterval(room.timers.rushTick);
+      room.timers.rushTick = undefined;
+    }
+    const tickMs = Number(process.env.NARODA_RUSH_TICK_MS ?? RUSH_TICK_MS);
+    room.timers.rushTick = setInterval(() => {
+      if (!room.rush || room.gameType !== 'HORA_DO_RUSH') {
+        if (room.timers.rushTick) {
+          clearInterval(room.timers.rushTick);
+          room.timers.rushTick = undefined;
+        }
+        return;
+      }
+      const now = Date.now();
+      const outcome = RushEngine.tick(room.rush, room.players, now);
+      this.server.to(room.code).emit(
+        'rush:snapshot',
+        RushEngine.toSnapshot(room.rush, room.code, now, true),
+      );
+
+      if (outcome.finished) {
+        room.status = 'FINISHED';
+        room.updatedAt = now;
+        if (room.timers.rushTick) {
+          clearInterval(room.timers.rushTick);
+          room.timers.rushTick = undefined;
+        }
+        this.broadcastRoomState(room);
+      } else if (outcome.phaseChanged || outcome.playerEliminated) {
+        room.updatedAt = now;
+        this.broadcastRoomState(room);
+      }
+    }, tickMs);
+    room.timers.rushTick.unref();
   }
 
   private startAdedonhaRound(
@@ -896,6 +1012,32 @@ export class RoomsGateway
         }
       }, DISCONNECT_GRACE_MS);
       room.timers.missingImpostor.unref();
+    }
+  }
+
+  private reconcileRushAfterPlayerExit(
+    room: InternalRoom,
+    playerId: string,
+    eliminateImmediately: boolean,
+  ): void {
+    if (!room.rush || room.gameType !== 'HORA_DO_RUSH' || room.rush.phase === 'FINISHED') {
+      return;
+    }
+    const connectedActiveIds = this.roomStore.getConnectedActiveIds(room);
+    if (eliminateImmediately) {
+      const outcome = RushEngine.eliminatePlayerOnLeave(room.rush, playerId, room.players, Date.now());
+      if (outcome.finished) {
+        room.status = 'FINISHED';
+        this.roomStore.clearGameTimers(room);
+        this.server.to(room.code).emit(
+          'rush:snapshot',
+          RushEngine.toSnapshot(room.rush, room.code, Date.now(), true),
+        );
+      }
+      room.updatedAt = Date.now();
+    } else if (connectedActiveIds.length === 0) {
+      // Todos desconectaram: para o loop para evitar vazamento
+      this.roomStore.clearGameTimers(room);
     }
   }
 

@@ -8,6 +8,8 @@ import {
   ImpostorRoomSettings,
   RoomClosedEvent,
   RoomPublicState,
+  RushFrameSnapshot,
+  RushRoomSettings,
 } from '@naroda/shared';
 import { io, Socket } from 'socket.io-client';
 import { create } from 'zustand';
@@ -39,6 +41,21 @@ function stopKeepAlive(): void {
 }
 
 type StoppedCallback = (event: AdedonhaStoppedEvent) => void;
+type RushSnapshotListener = (snapshot: RushFrameSnapshot) => void;
+
+let latestRushSnapshotRef: RushFrameSnapshot | null = null;
+const rushSnapshotListeners = new Set<RushSnapshotListener>();
+
+export function getLatestRushSnapshot(): RushFrameSnapshot | null {
+  return latestRushSnapshotRef;
+}
+
+export function subscribeRushSnapshot(listener: RushSnapshotListener): () => void {
+  rushSnapshotListeners.add(listener);
+  return () => {
+    rushSnapshotListeners.delete(listener);
+  };
+}
 
 interface RoomState {
   socket: Socket | null;
@@ -65,6 +82,7 @@ interface RoomState {
     gameType?: GameType;
     impostorSettings?: Partial<ImpostorRoomSettings>;
     adedonhaSettings?: Partial<AdedonhaRoomSettings>;
+    rushSettings?: Partial<RushRoomSettings>;
   }) => Promise<boolean>;
   kickPlayer: (targetPlayerId: string) => Promise<boolean>;
   startGame: () => Promise<boolean>;
@@ -82,6 +100,18 @@ interface RoomState {
   resolveAdedonhaDispute: (categoryId: string, normalizedAnswer: string, rejected: boolean) => Promise<boolean>;
   nextAdedonhaCategory: () => Promise<boolean>;
   nextAdedonhaRound: () => Promise<boolean>;
+
+  sendRushInput: (payload: {
+    moveX: number;
+    moveZ: number;
+    aimAngle?: number;
+    isAiming?: boolean;
+  }) => void;
+  sendRushAction: (payload: {
+    action: 'SHOOT' | 'DASH' | 'RELOAD' | 'USE_MEDKIT';
+    angle?: number;
+    autoAim?: boolean;
+  }) => void;
 }
 
 function emitAck<T>(
@@ -160,11 +190,19 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     });
 
     socket.on('room:state_updated', (room: RoomPublicState) => {
+      if (room.status === 'LOBBY' || room.gameType !== 'HORA_DO_RUSH') {
+        latestRushSnapshotRef = null;
+      }
       set((state) => ({
         room,
         privateRole:
           room.status === 'LOBBY' || room.gameType !== 'IMPOSTOR' ? null : state.privateRole,
       }));
+    });
+
+    socket.on('rush:snapshot', (snapshot: RushFrameSnapshot) => {
+      latestRushSnapshotRef = snapshot;
+      rushSnapshotListeners.forEach((cb) => cb(snapshot));
     });
 
     socket.on('impostor:role_assigned', (role: ImpostorPrivateRole) => {
@@ -177,6 +215,7 @@ export const useRoomStore = create<RoomState>((set, get) => ({
 
     socket.on('room:closed', (event: RoomClosedEvent) => {
       stopKeepAlive();
+      latestRushSnapshotRef = null;
       set({
         room: null,
         privateRole: null,
@@ -458,5 +497,23 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     const res = await emitAck(socket, 'adedonha:next_round', { roomCode: room.code });
     if (!res.ok) set({ lastError: res.error.message });
     return res.ok;
+  },
+
+  sendRushInput: (payload) => {
+    const { socket, room } = get();
+    if (!socket || !room) return;
+    socket.emit('rush:input', {
+      roomCode: room.code,
+      ...payload,
+    });
+  },
+
+  sendRushAction: (payload) => {
+    const { socket, room } = get();
+    if (!socket || !room) return;
+    socket.emit('rush:action', {
+      roomCode: room.code,
+      ...payload,
+    });
   },
 }));

@@ -6,6 +6,7 @@ import {
   DEFAULT_AVATAR_STRING,
   ImpostorPrivateRole,
   RoomPublicState,
+  RushFrameSnapshot,
   avatarFromSeed,
 } from '@naroda/shared';
 import { io, Socket } from 'socket.io-client';
@@ -37,6 +38,8 @@ describe('NaRoda Multiplayer E2E (NestJS + Socket.IO real)', () => {
 
   beforeAll(async () => {
     process.env.NARODA_ROULETTE_MS = '80';
+    process.env.NARODA_RUSH_COUNTDOWN_MS = '80';
+    process.env.NARODA_RUSH_TICK_MS = '30';
     delete process.env.DATABASE_URL;
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -308,5 +311,83 @@ describe('NaRoda Multiplayer E2E (NestJS + Socket.IO real)', () => {
     const finalRoom = await finalPromise;
     expect(finalRoom.impostor?.roundResult?.winner).toBe('CITIZENS');
     expect(finalRoom.status).toBe('FINISHED');
+  });
+
+  it('simula partida multiplayer de Hora do Rush com 3 clientes reais via Socket.IO', async () => {
+    const c1 = await connectClient('rush-p1');
+    const c2 = await connectClient('rush-p2');
+    const c3 = await connectClient('rush-p3');
+
+    const createRes = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:create', {
+      playerId: 'rush-p1',
+      nickname: 'Heroi1',
+      avatar: DEFAULT_AVATAR_STRING,
+      gameType: 'HORA_DO_RUSH',
+    });
+    expect(createRes.ok).toBe(true);
+    if (!createRes.ok) return;
+    const roomCode = createRes.data.room.code;
+
+    await emitWithAck(c2, 'room:join', {
+      roomCode,
+      playerId: 'rush-p2',
+      nickname: 'Heroi2',
+      avatar: avatarFromSeed('h2'),
+    });
+    await emitWithAck(c3, 'room:join', {
+      roomCode,
+      playerId: 'rush-p3',
+      nickname: 'Heroi3',
+      avatar: avatarFromSeed('h3'),
+    });
+
+    const settingsAck = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:update_settings', {
+      roomCode,
+      rushSettings: { mapSelection: 'quadra-urbana', matchDurationSeconds: 180 },
+    });
+    expect(settingsAck.ok).toBe(true);
+
+    const playingSnapPromise = waitForEvent<RushFrameSnapshot>(
+      c1,
+      'rush:snapshot',
+      (snap) => snap.phase === 'PLAYING' && snap.mapId === 'quadra-urbana',
+    );
+    const startAck = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:start_game', {
+      roomCode,
+    });
+    expect(startAck.ok).toBe(true);
+
+    const snap = await playingSnapPromise;
+    expect(snap.players).toHaveLength(3);
+    expect(snap.players[0].hp).toBe(200);
+    expect(snap.players[0].stamina).toBe(200);
+    expect(snap.players[0].ammo).toBe(5);
+    expect(snap.medkits.length).toBeGreaterThanOrEqual(6);
+
+    // Envia input de corrida, dash e tiro autoritativo
+    const dashSnapPromise = waitForEvent<RushFrameSnapshot>(
+      c1,
+      'rush:snapshot',
+      (s) => (s.players.find((p) => p.playerId === 'rush-p1')?.stamina ?? 200) < 200,
+    );
+    c1.emit('rush:input', { roomCode, moveX: 1, moveZ: 0, aimAngle: 0, isAiming: true });
+    c1.emit('rush:action', { roomCode, action: 'DASH' });
+    c1.emit('rush:action', { roomCode, action: 'SHOOT', angle: 0, autoAim: true });
+    const afterActionSnap = await dashSnapPromise;
+    const p1State = afterActionSnap.players.find((p) => p.playerId === 'rush-p1')!;
+    expect(p1State.stamina).toBeLessThan(200);
+    expect(p1State.ammo).toBe(4);
+
+    // Saída de 2 jogadores garante vitória imediata do sobrevivente
+    const finishedPromise = waitForEvent<RoomPublicState>(
+      c1,
+      'room:state_updated',
+      (r) => r.status === 'FINISHED' && r.rush?.phase === 'FINISHED',
+    );
+    await emitWithAck(c2, 'room:leave', { roomCode });
+    await emitWithAck(c3, 'room:leave', { roomCode });
+    const finishedRoom = await finishedPromise;
+    expect(finishedRoom.rush?.winnerPlayerId).toBe('rush-p1');
+    expect(finishedRoom.rush?.standings).toHaveLength(3);
   });
 });

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const GameTypeSchema = z.enum(['ADEDONHA', 'IMPOSTOR']);
+export const GameTypeSchema = z.enum(['ADEDONHA', 'IMPOSTOR', 'HORA_DO_RUSH']);
 
 export const PlayerIdSchema = z.string().trim().min(4).max(80);
 export const NicknameSchema = z.string().trim().min(2, 'O apelido precisa de pelo menos 2 letras').max(16, 'Máximo de 16 caracteres');
@@ -36,6 +36,25 @@ export const AdedonhaSettingsSchema = z.object({
   }).default(120),
 });
 
+export const RushMapSelectionSchema = z.enum([
+  'RANDOM',
+  'praca-churrasco',
+  'estacionamento-rush',
+  'quadra-urbana',
+  'feira-noturna',
+]);
+
+export const RushSettingsSchema = z.object({
+  mapSelection: RushMapSelectionSchema.default('RANDOM'),
+  matchDurationSeconds: z
+    .number()
+    .int()
+    .refine((v): v is 180 | 210 | 240 => v === 180 || v === 210 || v === 240, {
+      message: 'Duração da zona deve ser 180, 210 ou 240 segundos',
+    })
+    .default(210),
+});
+
 export const RoomCreatePayloadSchema = z.object({
   playerId: PlayerIdSchema,
   nickname: NicknameSchema,
@@ -64,6 +83,7 @@ export const RoomUpdateSettingsSchema = z.object({
   gameType: GameTypeSchema.optional(),
   impostorSettings: ImpostorSettingsSchema.partial().optional(),
   adedonhaSettings: AdedonhaSettingsSchema.partial().optional(),
+  rushSettings: RushSettingsSchema.partial().optional(),
 });
 
 export const RoomUpdateProfileSchema = z.object({
@@ -105,4 +125,19 @@ export const AdedonhaResolveDisputeSchema = z.object({
   categoryId: z.string().trim().min(1).max(60),
   normalizedAnswer: z.string().max(80),
   rejected: z.boolean(),
+});
+
+export const RushInputPayloadSchema = z.object({
+  roomCode: RoomCodeSchema,
+  moveX: z.number().finite().min(-1.2).max(1.2),
+  moveZ: z.number().finite().min(-1.2).max(1.2),
+  aimAngle: z.number().finite().min(-Math.PI * 4).max(Math.PI * 4).optional(),
+  isAiming: z.boolean().optional(),
+});
+
+export const RushActionPayloadSchema = z.object({
+  roomCode: RoomCodeSchema,
+  action: z.enum(['SHOOT', 'DASH', 'RELOAD', 'USE_MEDKIT']),
+  angle: z.number().finite().min(-Math.PI * 4).max(Math.PI * 4).optional(),
+  autoAim: z.boolean().optional(),
 });

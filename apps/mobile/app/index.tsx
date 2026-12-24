@@ -20,6 +20,7 @@ import { Icon } from '../src/components/Icon';
 import { NarodaButton } from '../src/components/NarodaButton';
 import {
   ColorfulOutlineTitle,
+  HoraDoRushCardArt,
   MaskingTape,
   PartyCrowdFooter,
   SintoniaCardArt,
@@ -91,7 +92,7 @@ export default function HomeScreen() {
     }
   };
 
-  const handleCreateMultiplayer = (gameType: 'ADEDONHA' | 'IMPOSTOR') => {
+  const handleCreateMultiplayer = (gameType: 'ADEDONHA' | 'IMPOSTOR' | 'HORA_DO_RUSH') => {
     ensureNickname(async () => {
       setCreatingRoom(true);
       clearError();
@@ -208,6 +209,17 @@ export default function HomeScreen() {
       tapeB: 'top-right',
       disabled: creatingRoom,
       onPress: () => handleCreateMultiplayer('ADEDONHA'),
+    },
+    {
+      id: 'hora-do-rush',
+      title: creatingRoom ? 'CRIANDO...' : 'HORA DO\nRUSH!',
+      kind: 'MULTI',
+      customArt: <HoraDoRushCardArt />,
+      badge: '3D • 2-6 jog.',
+      tapeA: 'top-left',
+      tapeB: 'bottom-right',
+      disabled: creatingRoom,
+      onPress: () => handleCreateMultiplayer('HORA_DO_RUSH'),
     },
     {
       id: 'impostor',

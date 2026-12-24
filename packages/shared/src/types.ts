@@ -15,7 +15,7 @@ export type AckResponse<T = null> =
   | { ok: true; data: T }
   | { ok: false; error: { code: NarodaErrorCode; message: string } };
 
-export type GameType = 'ADEDONHA' | 'IMPOSTOR';
+export type GameType = 'ADEDONHA' | 'IMPOSTOR' | 'HORA_DO_RUSH';
 export type RoomLifecycleStatus = 'LOBBY' | 'IN_GAME' | 'FINISHED';
 export type PlayerConnectionStatus = 'CONNECTED' | 'DISCONNECTED';
 
@@ -233,6 +233,124 @@ export interface AdedonhaPublicState {
 }
 
 // ==========================================
+// Hora do Rush (Shooter 3D Top-Down Multiplayer)
+// ==========================================
+
+export type RushMapIdType =
+  | 'praca-churrasco'
+  | 'estacionamento-rush'
+  | 'quadra-urbana'
+  | 'feira-noturna';
+
+export type RushMapSelectionType = 'RANDOM' | RushMapIdType;
+
+export interface RushRoomSettings {
+  mapSelection: RushMapSelectionType;
+  matchDurationSeconds: 180 | 210 | 240;
+}
+
+export type RushPhase = 'COUNTDOWN' | 'PLAYING' | 'FINISHED';
+
+export interface RushPlayerSnapshot {
+  playerId: string;
+  nickname: string;
+  avatar: string;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  aimAngle: number;
+  isAiming: boolean;
+  hp: number;
+  stamina: number;
+  ammo: number;
+  reloading: boolean;
+  reloadProgress: number;
+  medkits: number;
+  healing: boolean;
+  healProgress: number;
+  dashing: boolean;
+  alive: boolean;
+  kills: number;
+  placement: number;
+}
+
+export interface RushBulletSnapshot {
+  id: number;
+  ownerId: string;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  angle: number;
+}
+
+export interface RushMedkitSnapshot {
+  id: string;
+  x: number;
+  z: number;
+}
+
+export type RushEventKind = 'SHOOT' | 'HIT' | 'DASH' | 'HEAL' | 'PICKUP' | 'KILL';
+
+export interface RushEventSnapshot {
+  id: number;
+  kind: RushEventKind;
+  playerId: string;
+  targetPlayerId?: string;
+  x: number;
+  z: number;
+  angle?: number;
+}
+
+export interface RushFrameSnapshot {
+  roomCode: string;
+  tick: number;
+  serverTime: number;
+  phase: RushPhase;
+  mapId: RushMapIdType;
+  countdownRemainingMs: number;
+  remainingMs: number;
+  zoneX: number;
+  zoneZ: number;
+  zoneRadius: number;
+  aliveCount: number;
+  players: RushPlayerSnapshot[];
+  bullets: RushBulletSnapshot[];
+  medkits: RushMedkitSnapshot[];
+  events: RushEventSnapshot[];
+}
+
+export interface RushStandingEntry {
+  playerId: string;
+  nickname: string;
+  avatar: string;
+  placement: number;
+  kills: number;
+  damageDealt: number;
+  survivedMs: number;
+  pointsEarned: number;
+  totalScore: number;
+  eliminatedByNickname: string | null;
+  eliminatedByZone: boolean;
+}
+
+export interface RushPublicState {
+  phase: RushPhase;
+  roundNumber: number;
+  mapId: RushMapIdType;
+  mapName: string;
+  matchDurationSeconds: number;
+  countdownEndsAt: number | null;
+  startedAt: number | null;
+  endsAt: number | null;
+  alivePlayerIds: string[];
+  winnerPlayerId: string | null;
+  winnerNickname: string | null;
+  standings: RushStandingEntry[];
+}
+
+// ==========================================
 // Estado Público Global da Sala
 // ==========================================
 
@@ -245,8 +363,10 @@ export interface RoomPublicState {
   players: PlayerInRoom[];
   impostorSettings: ImpostorRoomSettings;
   adedonhaSettings: AdedonhaRoomSettings;
+  rushSettings: RushRoomSettings;
   impostor: ImpostorPublicState | null;
   adedonha: AdedonhaPublicState | null;
+  rush: RushPublicState | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -294,4 +414,5 @@ export interface ServerToClientEvents {
   'room:closed': (payload: RoomClosedEvent) => void;
   'impostor:role_assigned': (role: ImpostorPrivateRole) => void;
   'adedonha:stopped': (payload: AdedonhaStoppedEvent) => void;
+  'rush:snapshot': (payload: RushFrameSnapshot) => void;
 }

@@ -3,6 +3,7 @@ import {
   AdedonhaRoomSettings,
   DEFAULT_ADEDONHA_SETTINGS,
   DEFAULT_IMPOSTOR_SETTINGS,
+  DEFAULT_RUSH_SETTINGS,
   GameType,
   HostMigratedEvent,
   ImpostorRoomSettings,
@@ -10,12 +11,15 @@ import {
   RoomLifecycleStatus,
   RoomPreviewResponse,
   RoomPublicState,
+  RushMapId,
+  RushRoomSettings,
   deduplicateNickname,
   generateRoomCode,
   getImpostorCountBounds,
 } from '@naroda/shared';
 import { AdedonhaEngine, InternalAdedonhaState } from '../games/adedonha.engine';
 import { ImpostorEngine, InternalImpostorState } from '../games/impostor.engine';
+import { InternalRushState, RushEngine } from '../games/rush.engine';
 
 export const MAX_PLAYERS_PER_ROOM = 16;
 export const ROOM_TTL_MS = 30 * 60 * 1000;
@@ -30,10 +34,14 @@ export interface InternalRoom {
   players: PlayerInRoom[];
   impostorSettings: ImpostorRoomSettings;
   adedonhaSettings: AdedonhaRoomSettings;
+  rushSettings: RushRoomSettings;
   usedImpostorPairIds: Set<string>;
   impostorRoundCounter: number;
+  rushRoundCounter: number;
+  lastRushMapId: RushMapId | null;
   impostor: InternalImpostorState | null;
   adedonha: InternalAdedonhaState | null;
+  rush: InternalRushState | null;
   createdAt: number;
   updatedAt: number;
   timers: {
@@ -41,6 +49,7 @@ export interface InternalRoom {
     typing?: ReturnType<typeof setTimeout>;
     collect?: ReturnType<typeof setTimeout>;
     voting?: ReturnType<typeof setTimeout>;
+    rushTick?: ReturnType<typeof setInterval>;
     hostMigration?: ReturnType<typeof setTimeout>;
     missingImpostor?: ReturnType<typeof setTimeout>;
   };
@@ -82,6 +91,10 @@ export class RoomStoreService implements OnModuleDestroy {
         clearTimeout(room.timers[key]);
         room.timers[key] = undefined;
       }
+    }
+    if (room.timers.rushTick) {
+      clearInterval(room.timers.rushTick);
+      room.timers.rushTick = undefined;
     }
   }
 
@@ -141,10 +154,14 @@ export class RoomStoreService implements OnModuleDestroy {
         ...DEFAULT_ADEDONHA_SETTINGS,
         selectedCategories: [...DEFAULT_ADEDONHA_SETTINGS.selectedCategories],
       },
+      rushSettings: { ...DEFAULT_RUSH_SETTINGS },
       usedImpostorPairIds: new Set<string>(),
       impostorRoundCounter: 0,
+      rushRoundCounter: 0,
+      lastRushMapId: null,
       impostor: null,
       adedonha: null,
+      rush: null,
       createdAt: now,
       updatedAt: now,
       timers: {},
@@ -325,6 +342,7 @@ export class RoomStoreService implements OnModuleDestroy {
       gameType?: GameType;
       impostorSettings?: Partial<ImpostorRoomSettings>;
       adedonhaSettings?: Partial<AdedonhaRoomSettings>;
+      rushSettings?: Partial<RushRoomSettings>;
     },
   ): void {
     if (updates.gameType) {
@@ -347,6 +365,12 @@ export class RoomStoreService implements OnModuleDestroy {
         ...updates.adedonhaSettings,
       };
     }
+    if (updates.rushSettings) {
+      room.rushSettings = {
+        ...room.rushSettings,
+        ...updates.rushSettings,
+      };
+    }
     room.updatedAt = Date.now();
   }
 
@@ -359,6 +383,7 @@ export class RoomStoreService implements OnModuleDestroy {
     room.status = 'LOBBY';
     room.impostor = null;
     room.adedonha = null;
+    room.rush = null;
     for (const p of room.players) {
       p.waitingNextRound = false;
       p.score = 0;
@@ -379,7 +404,9 @@ export class RoomStoreService implements OnModuleDestroy {
     const activeIds =
       room.gameType === 'ADEDONHA'
         ? room.adedonha?.activePlayerIds ?? []
-        : room.impostor?.activePlayerIds ?? [];
+        : room.gameType === 'HORA_DO_RUSH'
+          ? room.rush?.activePlayerIds ?? []
+          : room.impostor?.activePlayerIds ?? [];
     const connectedSet = new Set(
       room.players.filter((p) => p.connectionStatus === 'CONNECTED').map((p) => p.playerId),
     );
@@ -399,8 +426,10 @@ export class RoomStoreService implements OnModuleDestroy {
         ...room.adedonhaSettings,
         selectedCategories: [...room.adedonhaSettings.selectedCategories],
       },
+      rushSettings: { ...room.rushSettings },
       impostor: room.impostor ? ImpostorEngine.toPublicState(room.impostor) : null,
       adedonha: room.adedonha ? AdedonhaEngine.toPublicState(room.adedonha) : null,
+      rush: room.rush ? RushEngine.toPublicState(room.rush) : null,
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
     };

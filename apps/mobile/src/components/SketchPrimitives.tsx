@@ -544,6 +544,66 @@ export function SintoniaCardArt() {
   );
 }
 
+/**
+ * Ilustração vetorial estilo lápis de cor do card HORA DO RUSH! (shooter 3D top-down).
+ */
+export function HoraDoRushCardArt() {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Svg width="100%" height="100%" viewBox="0 0 240 160" preserveAspectRatio="xMidYMid slice">
+        <Rect x="0" y="0" width="240" height="160" fill="#3B6E8C" />
+        {/* Hachura diagonal arena */}
+        {Array.from({ length: 20 }).map((_, i) => (
+          <Line
+            key={i}
+            x1={-40 + i * 18}
+            y1={160}
+            x2={70 + i * 18}
+            y2={0}
+            stroke="rgba(255,253,247,0.08)"
+            strokeWidth="4"
+          />
+        ))}
+        {/* Anel da zona fechando */}
+        <Circle
+          cx="120"
+          cy="94"
+          r="66"
+          fill="none"
+          stroke="#E879F9"
+          strokeWidth="6"
+          strokeDasharray="10 6"
+          opacity="0.9"
+        />
+        {/* Obstáculos low-poly (caixas) */}
+        <Rect x="30" y="64" width="32" height="24" rx="4" fill="#C68B4B" stroke={COLORS.ink} strokeWidth="2.4" />
+        <Rect x="178" y="106" width="30" height="22" rx="4" fill="#C68B4B" stroke={COLORS.ink} strokeWidth="2.4" />
+        {/* Kit médico no mapa */}
+        <G transform="translate(184, 58)">
+          <Rect x="-14" y="-11" width="28" height="22" rx="5" fill="#FFFDF7" stroke={COLORS.ink} strokeWidth="2.2" />
+          <Rect x="-7" y="-2.5" width="14" height="5" rx="1" fill="#10B981" />
+          <Rect x="-2.5" y="-7" width="5" height="14" rx="1" fill="#10B981" />
+        </G>
+        {/* Linha de laser da pistola */}
+        <Line x1="126" y1="92" x2="212" y2="66" stroke="#FF3B47" strokeWidth="4" strokeLinecap="round" />
+        <Circle cx="212" cy="66" r="5" fill="#FFE066" stroke={COLORS.ink} strokeWidth="1.5" />
+        {/* Linhas de dash */}
+        <Line x1="56" y1="98" x2="82" y2="98" stroke="#F4C94E" strokeWidth="3.5" strokeLinecap="round" />
+        <Line x1="62" y1="108" x2="86" y2="108" stroke="#F4C94E" strokeWidth="3" strokeLinecap="round" />
+        {/* Personagem 3/4 estilizado */}
+        <Circle cx="108" cy="116" r="18" fill="rgba(36,32,29,0.28)" />
+        <Rect x="94" y="92" width="28" height="26" rx="8" fill="#EE6C52" stroke={COLORS.ink} strokeWidth="2.6" />
+        <Circle cx="108" cy="78" r="17" fill="#F1C19B" stroke={COLORS.ink} strokeWidth="2.6" />
+        <Path d="M91 74 Q108 55 125 74 Z" fill="#6D452B" stroke={COLORS.ink} strokeWidth="2.2" />
+        <Circle cx="103" cy="78" r="2.2" fill={COLORS.ink} />
+        <Circle cx="114" cy="78" r="2.2" fill={COLORS.ink} />
+        {/* Pistola */}
+        <Rect x="118" y="88" width="18" height="9" rx="2" fill="#2F343A" stroke={COLORS.ink} strokeWidth="2" />
+      </Svg>
+    </View>
+  );
+}
+
 interface PartyCrowdFooterProps {
   children?: React.ReactNode;
 }

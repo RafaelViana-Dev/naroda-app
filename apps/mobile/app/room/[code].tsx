@@ -14,6 +14,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   IMPOSTOR_CATEGORIES,
+  RUSH_MAPS,
+  RUSH_MATCH_DURATIONS,
+  RUSH_MAX_PLAYERS,
   getImpostorCountBounds,
   isValidAdedonhaAnswer,
   startsWithNormalizedLetter,
@@ -30,12 +33,14 @@ import {
   SketchPodium,
   SketchRibbonBanner,
 } from '../../src/components/SketchPrimitives';
+import { HoraDoRushScreen } from '../../src/rush/HoraDoRushScreen';
 import { useCatalogStore } from '../../src/stores/useCatalogStore';
 import { useProfileStore } from '../../src/stores/useProfileStore';
 import { useRoomStore } from '../../src/stores/useRoomStore';
 import { COLORS, FONT_FAMILY, FONTS, RADII, SPACING, sketchShadow } from '../../src/theme/tokens';
 import {
   buildJoinUrl,
+  lockPortraitSafe,
   triggerHapticSuccess,
   triggerHapticWarning,
 } from '../../src/utils/platform';
@@ -123,6 +128,19 @@ export default function RoomScreen() {
     const interval = setInterval(() => setNowTick(Date.now()), 500);
     return () => clearInterval(interval);
   }, []);
+
+  // Garante volta para retrato ao sair da arena horizontal do Hora do Rush
+  useEffect(() => {
+    if (!room) return;
+    const inRushMatch =
+      room.gameType === 'HORA_DO_RUSH' &&
+      room.status === 'IN_GAME' &&
+      room.rush &&
+      room.rush.phase !== 'FINISHED';
+    if (!inRushMatch) {
+      void lockPortraitSafe();
+    }
+  }, [room?.gameType, room?.status, room?.rush?.phase]);
 
   // Monitora altura do teclado no nativo e na web (visualViewport)
   useEffect(() => {
@@ -320,12 +338,33 @@ export default function RoomScreen() {
   );
 
   // ==========================================
+  // HORA DO RUSH — Arena 3D Full-Screen Horizontal (fora do paperSheet portrait!)
+  // ==========================================
+  if (
+    room.gameType === 'HORA_DO_RUSH' &&
+    room.status === 'IN_GAME' &&
+    room.rush &&
+    room.rush.phase !== 'FINISHED' &&
+    !isWaiting
+  ) {
+    return (
+      <HoraDoRushScreen
+        room={room}
+        localPlayerId={playerId}
+        onLeave={() => void handleLeave()}
+      />
+    );
+  }
+
+  // ==========================================
   // LOBBY
   // ==========================================
   if (room.status === 'LOBBY') {
     const impBounds = getImpostorCountBounds(Math.max(3, room.players.length));
     const minToStart = room.gameType === 'IMPOSTOR' ? 3 : 2;
     const connectedCount = room.players.filter((p) => p.connectionStatus === 'CONNECTED').length;
+    const tooManyForRush =
+      room.gameType === 'HORA_DO_RUSH' && connectedCount > RUSH_MAX_PLAYERS;
 
     return renderPageShell(
       <ScrollView
@@ -449,6 +488,23 @@ export default function RoomScreen() {
               ]}
             >
               Impostor
+            </Text>
+          </Pressable>
+          <Pressable
+            disabled={!isHost}
+            onPress={() => void store.updateSettings({ gameType: 'HORA_DO_RUSH' })}
+            style={[
+              styles.chip,
+              room.gameType === 'HORA_DO_RUSH' && [styles.chipActive, { backgroundColor: COLORS.coral }],
+            ]}
+          >
+            <Text
+              style={[
+                styles.chipText,
+                room.gameType === 'HORA_DO_RUSH' && { color: COLORS.brandInk },
+              ]}
+            >
+              Rush 3D
             </Text>
           </Pressable>
         </View>
@@ -582,6 +638,87 @@ export default function RoomScreen() {
               </Pressable>
             </View>
           </View>
+        ) : room.gameType === 'HORA_DO_RUSH' ? (
+          <View style={styles.settingsCard}>
+            <MaskingTape position="top-right" width={36} height={11} />
+            <Text style={styles.settingsTitle}>Ambiente / Mapa (2 a 6 jogadores)</Text>
+            <View style={styles.chipsWrap}>
+              <Pressable
+                disabled={!isHost}
+                onPress={() =>
+                  void store.updateSettings({ rushSettings: { mapSelection: 'RANDOM' } })
+                }
+                style={[
+                  styles.miniChip,
+                  room.rushSettings.mapSelection === 'RANDOM' && styles.miniChipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.miniChipText,
+                    room.rushSettings.mapSelection === 'RANDOM' && styles.miniChipTextActive,
+                  ]}
+                >
+                  Aleatório 🎲
+                </Text>
+              </Pressable>
+              {RUSH_MAPS.map((m) => {
+                const active = room.rushSettings.mapSelection === m.id;
+                return (
+                  <Pressable
+                    key={m.id}
+                    disabled={!isHost}
+                    onPress={() =>
+                      void store.updateSettings({ rushSettings: { mapSelection: m.id } })
+                    }
+                    style={[styles.miniChip, active && styles.miniChipActive]}
+                  >
+                    <Text style={[styles.miniChipText, active && styles.miniChipTextActive]}>
+                      {m.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.settingsTitle, { marginTop: SPACING.lg }]}>Tempo da Zona</Text>
+            <View style={styles.rowGap}>
+              {RUSH_MATCH_DURATIONS.map((sec) => {
+                const active = room.rushSettings.matchDurationSeconds === sec;
+                const label = sec === 180 ? '3 min' : sec === 210 ? '3m30' : '4 min';
+                return (
+                  <Pressable
+                    key={sec}
+                    disabled={!isHost}
+                    onPress={() =>
+                      void store.updateSettings({
+                        rushSettings: { matchDurationSeconds: sec },
+                      })
+                    }
+                    style={[
+                      styles.miniChip,
+                      { flex: 1, alignItems: 'center' },
+                      active && styles.miniChipActive,
+                    ]}
+                  >
+                    <Text style={[styles.miniChipText, active && styles.miniChipTextActive]}>
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={[styles.subtitle, { marginTop: SPACING.md, marginBottom: 0 }]}>
+              Tela horizontal obrigatória • 200 HP (máx. 6s na zona) • 200 Estamina (Dash -50) •
+              5 balas com laser • Kit Médico +100 HP (para 1,8s).
+            </Text>
+            {tooManyForRush ? (
+              <Text style={[styles.errorText, { marginTop: SPACING.sm }]}>
+                A sala tem {connectedCount} jogadores. Hora do Rush suporta até {RUSH_MAX_PLAYERS}.
+              </Text>
+            ) : null}
+          </View>
         ) : (
           <View style={styles.settingsCard}>
             <MaskingTape position="top-right" width={36} height={11} />
@@ -688,13 +825,15 @@ export default function RoomScreen() {
         {isHost ? (
           <NarodaButton
             label={
-              connectedCount < minToStart
-                ? `Aguardando jogadores (${connectedCount}/${minToStart})`
-                : 'INICIAR PARTIDA!'
+              tooManyForRush
+                ? `Máximo ${RUSH_MAX_PLAYERS} jogadores no Rush`
+                : connectedCount < minToStart
+                  ? `Aguardando jogadores (${connectedCount}/${minToStart})`
+                  : 'INICIAR PARTIDA!'
             }
-            rightEmoji={connectedCount >= minToStart ? '🚀' : undefined}
+            rightEmoji={!tooManyForRush && connectedCount >= minToStart ? '🚀' : undefined}
             pill
-            disabled={connectedCount < minToStart}
+            disabled={tooManyForRush || connectedCount < minToStart}
             onPress={() => void store.startGame()}
             style={{ marginTop: SPACING.xl }}
           />
@@ -722,6 +861,81 @@ export default function RoomScreen() {
           </Text>
         </View>
       </View>,
+    );
+  }
+
+  // ==========================================
+  // HORA DO RUSH — PÓDIO FINAL
+  // ==========================================
+  if (room.gameType === 'HORA_DO_RUSH' && room.rush && room.rush.phase === 'FINISHED') {
+    const standings = room.rush.standings;
+    const winnerName = room.rush.winnerNickname ?? standings[0]?.nickname ?? '';
+    return renderPageShell(
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
+        {renderHeader()}
+        {renderBanners()}
+        <ColorfulOutlineTitle lines={['FIM DO', 'RUSH!']} fontSize={36} rightBadge="stars" />
+        <SketchRibbonBanner text={`${winnerName} VENCEU!`} trailingEmoji="🏆" />
+        <Text style={[styles.subtitle, { textAlign: 'center', marginTop: 2 }]}>
+          Mapa: {room.rush.mapName}
+        </Text>
+
+        <SketchPodium
+          entries={standings.slice(0, 3).map((s) => ({
+            playerId: s.playerId,
+            nickname: s.nickname,
+            avatar: s.avatar,
+            points: s.totalScore,
+          }))}
+          renderAvatar={(av, sz) => (
+            <AvatarView avatar={av} size={sz} rounded={false} bordered={false} />
+          )}
+        />
+
+        <View style={[styles.listCard, { marginTop: SPACING.lg }]}>
+          {standings.map((s, idx) => (
+            <View
+              key={s.playerId}
+              style={[
+                styles.playerRow,
+                idx === 0 && styles.leaderRow,
+                idx === standings.length - 1 && { borderBottomWidth: 0 },
+              ]}
+            >
+              <Text style={styles.rankText}>{s.placement}º</Text>
+              <AvatarView avatar={s.avatar} size={44} rounded bordered />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.playerName}>{s.nickname}</Text>
+                <Text style={styles.playerStatus}>
+                  {s.kills} {s.kills === 1 ? 'eliminação' : 'eliminações'} • {s.damageDealt} dano
+                  {s.eliminatedByZone ? ' • caiu na zona' : ''}
+                </Text>
+              </View>
+              <Text style={styles.scorePts}>
+                {s.totalScore} pts (+{s.pointsEarned})
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        {isHost ? (
+          <View style={{ gap: SPACING.sm, marginTop: SPACING.xl }}>
+            <NarodaButton
+              label="JOGAR NOVAMENTE!"
+              rightEmoji="🚀"
+              pill
+              onPress={() => void store.playAgain()}
+            />
+            <NarodaButton
+              label="Trocar de jogo"
+              variant="secondary"
+              onPress={() => void store.backToLobby()}
+            />
+          </View>
+        ) : (
+          <Text style={styles.waitingHostText}>Aguardando o anfitrião.</Text>
+        )}
+      </ScrollView>,
     );
   }
 

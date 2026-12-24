@@ -4,17 +4,27 @@ import {
   DEFAULT_AVATAR_CONFIG,
   DEFAULT_AVATAR_STRING,
   DEFAULT_CATALOG,
+  RUSH_MAPS,
+  RUSH_MAX_HP,
+  RUSH_ZONE_DPS,
   ROOM_CODE_ALPHABET,
   RoomJoinPayloadSchema,
   AdedonhaAnswersPayloadSchema,
+  RushActionPayloadSchema,
+  RushInputPayloadSchema,
   avatarFromSeed,
+  computeLaserHit,
+  computeRushZoneRadius,
   deduplicateNickname,
+  findAutoAimAngle,
   generateRoomCode,
   getImpostorCountBounds,
+  getRushMapById,
   isValidAdedonhaAnswer,
   normalizePtBr,
   parseAvatar,
   randomizeAvatarConfig,
+  resolveCircleArenaCollision,
   serializeAvatar,
   startsWithNormalizedLetter,
 } from '../src';
@@ -213,5 +223,79 @@ describe('@naroda/shared utils', () => {
       expect(presetWins.config.presetId).toBe('nb-detetive');
       expect(presetWins.config.conjuntoId).toBeNull();
     }
+  });
+
+  it('valida matemática determinística do Hora do Rush (zona 6s, colisão, laser e auto-mira)', () => {
+    // Vida cheia (200 HP) aguenta exatamente 6 segundos na zona
+    expect(Math.abs(RUSH_MAX_HP - RUSH_ZONE_DPS * 6)).toBeLessThan(1e-9);
+    // 100 HP aguenta 3 segundos
+    expect(Math.abs(100 - RUSH_ZONE_DPS * 3)).toBeLessThan(1e-9);
+
+    expect(RUSH_MAPS).toHaveLength(4);
+    const map = getRushMapById('praca-churrasco');
+    expect(map.spawnPoints).toHaveLength(6);
+    expect(map.medkitPads.length).toBeGreaterThanOrEqual(6);
+
+    // Colisão impede entrar na churrasqueira central (x=0, z=0, w=3.4, d=2.2)
+    const pushed = resolveCircleArenaCollision(0, 0.2, 0.62, map);
+    expect(pushed.hitWall).toBe(true);
+    expect(Math.abs(pushed.z)).toBeGreaterThanOrEqual(1.1 + 0.61);
+
+    // Colisão impede sair da arena 36x36
+    const clamped = resolveCircleArenaCollision(30, -30, 0.62, map);
+    expect(clamped.hitWall).toBe(true);
+    expect(clamped.x).toBeLessThanOrEqual(18 - 0.62 + 1e-6);
+    expect(clamped.z).toBeGreaterThanOrEqual(-18 + 0.62 - 1e-6);
+
+    // Laser para na churrasqueira central antes de atingir inimigo atrás dela
+    const blocked = computeLaserHit(-5, 0, 0, 13.5, map, [
+      { playerId: 'enemy', x: 5, z: 0 },
+    ]);
+    expect(blocked.hitObstacle).toBe(true);
+    expect(blocked.hitPlayerId).toBeNull();
+    expect(blocked.endX).toBeLessThan(-1.5);
+
+    // Laser acerta inimigo desobstruído
+    const direct = computeLaserHit(-5, 4.2, 0, 13.5, map, [
+      { playerId: 'enemy', x: 1, z: 4.2 },
+    ]);
+    expect(direct.hitPlayerId).toBe('enemy');
+    expect(direct.hitObstacle).toBe(false);
+
+    // Auto-aim ignora inimigo atrás da parede e escolhe inimigo visível
+    const angle = findAutoAimAngle(
+      -5,
+      0,
+      Math.PI / 2,
+      [
+        { playerId: 'blocked', x: 5, z: 0 },
+        { playerId: 'clear', x: -5, z: -4 },
+      ],
+      map,
+    );
+    expect(Math.abs(angle - -Math.PI / 2)).toBeLessThan(0.05);
+
+    // Raio da zona fecha gradualmente até 0 no fim da partida
+    expect(computeRushZoneRadius(5, 210)).toBeGreaterThan(25);
+    expect(computeRushZoneRadius(120, 210)).toBeLessThan(20);
+    expect(computeRushZoneRadius(120, 210)).toBeGreaterThan(3.2);
+    expect(computeRushZoneRadius(210, 210)).toBe(0);
+
+    // Schemas Zod aceitam inputs e ações válidos
+    expect(
+      RushInputPayloadSchema.safeParse({
+        roomCode: 'roda7',
+        moveX: 0.7,
+        moveZ: -0.7,
+        aimAngle: 0.4,
+        isAiming: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      RushActionPayloadSchema.safeParse({
+        roomCode: 'RODA7',
+        action: 'DASH',
+      }).success,
+    ).toBe(true);
   });
 });
