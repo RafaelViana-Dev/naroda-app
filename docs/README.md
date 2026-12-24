@@ -19,6 +19,7 @@ Qualquer nova funcionalidade, jogo ou decisão técnica deve estar alinhada aos 
 | [05-design-system-e-ux.md](./05-design-system-e-ux.md) | Identidade visual *"Noite na Roda"*, tokens Dark-First, cores por jogo, tipografia de leitura à distância e componentes críticos de UX. | Ativo |
 | [06-modelo-de-dados-e-conteudo-ptbr.md](./06-modelo-de-dados-e-conteudo-ptbr.md) | Modelagem PostgreSQL/Prisma, fronteira Banco vs. Memória vs. `AsyncStorage`, seed versionado e curadoria PT-BR. | Ativo |
 | [07-roadmap-mvp-e-guia-de-execucao.md](./07-roadmap-mvp-e-guia-de-execucao.md) | Fatias do MVP, execução local (com ou sem Docker), testes em celulares no Wi-Fi e guia de deploy gratuito (GitHub Pages Web/PWA + APK sob demanda + API). | Ativo |
+| [08-especificacao-sintonia.md](./08-especificacao-sintonia.md) | Especificação completa do jogo **Sintonia** (estilo *Wavelength*) para **1 Celular (Offline)** com modos Cooperativo e 2 Times, faixas de pontuação, fluxo de telas e arquitetura proposta. | Em revisão |
 | [Guia-Como-Baixar-e-Instalar-NaRoda.pdf](./Guia-Como-Baixar-e-Instalar-NaRoda.pdf) | Guia visual pronto para compartilhar com amigos: como gerar o `NaRoda.apk`, instalar no Android, usar via PWA no iPhone e testar no Wi-Fi. | Ativo |
 
 ---

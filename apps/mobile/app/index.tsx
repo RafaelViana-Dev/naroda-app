@@ -282,14 +282,10 @@ export default function HomeScreen() {
       title: 'SINTONIA',
       kind: 'SINGLE',
       customArt: <SintoniaCardArt />,
-      badge: 'Em breve',
+      badge: '2+ jogadores',
       tapeA: 'top-left',
       tapeB: 'bottom-right',
-      onPress: () =>
-        setInfoModal({
-          title: 'Sintonia',
-          desc: 'O termômetro de opiniões da roda (do Cafona ao Chique) chega na próxima atualização!',
-        }),
+      onPress: () => router.push('/sintonia/local'),
     },
   ];
 
