@@ -4,6 +4,7 @@ import {
   DEFAULT_ADEDONHA_SETTINGS,
   DEFAULT_IMPOSTOR_SETTINGS,
   DEFAULT_RUSH_SETTINGS,
+  DEFAULT_SECRET_SETTINGS,
   GameType,
   HostMigratedEvent,
   ImpostorRoomSettings,
@@ -13,6 +14,7 @@ import {
   RoomPublicState,
   RushMapId,
   RushRoomSettings,
+  SecretRoomSettings,
   deduplicateNickname,
   generateRoomCode,
   getImpostorCountBounds,
@@ -20,6 +22,7 @@ import {
 import { AdedonhaEngine, InternalAdedonhaState } from '../games/adedonha.engine';
 import { ImpostorEngine, InternalImpostorState } from '../games/impostor.engine';
 import { InternalRushState, RushEngine } from '../games/rush.engine';
+import { InternalSecretState, SecretEngine } from '../games/secret.engine';
 
 export const MAX_PLAYERS_PER_ROOM = 16;
 export const ROOM_TTL_MS = 30 * 60 * 1000;
@@ -35,13 +38,17 @@ export interface InternalRoom {
   impostorSettings: ImpostorRoomSettings;
   adedonhaSettings: AdedonhaRoomSettings;
   rushSettings: RushRoomSettings;
+  secretSettings: SecretRoomSettings;
   usedImpostorPairIds: Set<string>;
+  usedSecretQuestionIds: Set<string>;
+  lastSecretQuestionId: string | null;
   impostorRoundCounter: number;
   rushRoundCounter: number;
   lastRushMapId: RushMapId | null;
   impostor: InternalImpostorState | null;
   adedonha: InternalAdedonhaState | null;
   rush: InternalRushState | null;
+  secret: InternalSecretState | null;
   createdAt: number;
   updatedAt: number;
   timers: {
@@ -49,6 +56,7 @@ export interface InternalRoom {
     typing?: ReturnType<typeof setTimeout>;
     collect?: ReturnType<typeof setTimeout>;
     voting?: ReturnType<typeof setTimeout>;
+    secret?: ReturnType<typeof setTimeout>;
     rushTick?: ReturnType<typeof setInterval>;
     hostMigration?: ReturnType<typeof setTimeout>;
     missingImpostor?: ReturnType<typeof setTimeout>;
@@ -86,7 +94,7 @@ export class RoomStoreService implements OnModuleDestroy {
   }
 
   clearGameTimers(room: InternalRoom): void {
-    for (const key of ['roulette', 'typing', 'collect', 'voting'] as const) {
+    for (const key of ['roulette', 'typing', 'collect', 'voting', 'secret'] as const) {
       if (room.timers[key]) {
         clearTimeout(room.timers[key]);
         room.timers[key] = undefined;
@@ -155,13 +163,20 @@ export class RoomStoreService implements OnModuleDestroy {
         selectedCategories: [...DEFAULT_ADEDONHA_SETTINGS.selectedCategories],
       },
       rushSettings: { ...DEFAULT_RUSH_SETTINGS },
+      secretSettings: {
+        ...DEFAULT_SECRET_SETTINGS,
+        packs: [...DEFAULT_SECRET_SETTINGS.packs],
+      },
       usedImpostorPairIds: new Set<string>(),
+      usedSecretQuestionIds: new Set<string>(),
+      lastSecretQuestionId: null,
       impostorRoundCounter: 0,
       rushRoundCounter: 0,
       lastRushMapId: null,
       impostor: null,
       adedonha: null,
       rush: null,
+      secret: null,
       createdAt: now,
       updatedAt: now,
       timers: {},
@@ -343,6 +358,7 @@ export class RoomStoreService implements OnModuleDestroy {
       impostorSettings?: Partial<ImpostorRoomSettings>;
       adedonhaSettings?: Partial<AdedonhaRoomSettings>;
       rushSettings?: Partial<RushRoomSettings>;
+      secretSettings?: Partial<SecretRoomSettings>;
     },
   ): void {
     if (updates.gameType) {
@@ -371,6 +387,12 @@ export class RoomStoreService implements OnModuleDestroy {
         ...updates.rushSettings,
       };
     }
+    if (updates.secretSettings) {
+      room.secretSettings = {
+        ...room.secretSettings,
+        ...updates.secretSettings,
+      };
+    }
     room.updatedAt = Date.now();
   }
 
@@ -384,6 +406,7 @@ export class RoomStoreService implements OnModuleDestroy {
     room.impostor = null;
     room.adedonha = null;
     room.rush = null;
+    room.secret = null;
     for (const p of room.players) {
       p.waitingNextRound = false;
       p.score = 0;
@@ -406,7 +429,9 @@ export class RoomStoreService implements OnModuleDestroy {
         ? room.adedonha?.activePlayerIds ?? []
         : room.gameType === 'HORA_DO_RUSH'
           ? room.rush?.activePlayerIds ?? []
-          : room.impostor?.activePlayerIds ?? [];
+          : room.gameType === 'RESPOSTA_SECRETA'
+            ? room.secret?.activePlayerIds ?? []
+            : room.impostor?.activePlayerIds ?? [];
     const connectedSet = new Set(
       room.players.filter((p) => p.connectionStatus === 'CONNECTED').map((p) => p.playerId),
     );
@@ -427,9 +452,11 @@ export class RoomStoreService implements OnModuleDestroy {
         selectedCategories: [...room.adedonhaSettings.selectedCategories],
       },
       rushSettings: { ...room.rushSettings },
+      secretSettings: { ...room.secretSettings, packs: [...room.secretSettings.packs] },
       impostor: room.impostor ? ImpostorEngine.toPublicState(room.impostor) : null,
       adedonha: room.adedonha ? AdedonhaEngine.toPublicState(room.adedonha) : null,
       rush: room.rush ? RushEngine.toPublicState(room.rush) : null,
+      secret: room.secret ? SecretEngine.toPublicState(room.secret) : null,
       createdAt: room.createdAt,
       updatedAt: room.updatedAt,
     };

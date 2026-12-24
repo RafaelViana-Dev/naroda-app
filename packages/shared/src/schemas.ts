@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { SECRET_ANSWER_SECONDS_OPTIONS, SECRET_ROUND_OPTIONS } from './secret';
 
-export const GameTypeSchema = z.enum(['ADEDONHA', 'IMPOSTOR', 'HORA_DO_RUSH']);
+export const GameTypeSchema = z.enum(['ADEDONHA', 'IMPOSTOR', 'HORA_DO_RUSH', 'RESPOSTA_SECRETA']);
 
 export const PlayerIdSchema = z.string().trim().min(4).max(80);
 export const NicknameSchema = z.string().trim().min(2, 'O apelido precisa de pelo menos 2 letras').max(16, 'Máximo de 16 caracteres');
@@ -11,15 +12,17 @@ export const RoomCodeSchema = z
   .toUpperCase()
   .regex(/^[A-Z0-9]{5}$/, 'Código de sala inválido (use 5 caracteres)');
 
+// Regras do lobby: sem .default() de propósito. O app envia só o que mudou, e um padrão aqui
+// apagaria as outras escolhas. Os valores iniciais vêm das constantes DEFAULT_*_SETTINGS.
 export const ImpostorSettingsSchema = z.object({
-  variant: z.enum(['CLASSIC', 'UNDERCOVER']).default('CLASSIC'),
-  category: z.string().trim().min(1).max(40).default('ALL'),
-  numImpostors: z.number().int().min(1).max(3).default(1),
-  showCategoryToImpostor: z.boolean().default(true),
+  variant: z.enum(['CLASSIC', 'UNDERCOVER']),
+  category: z.string().trim().min(1).max(40),
+  numImpostors: z.number().int().min(1).max(3),
+  showCategoryToImpostor: z.boolean(),
   discussionSeconds: z.number().int().refine((v) => [0, 120, 180, 300].includes(v), {
     message: 'Timer deve ser 0, 120, 180 ou 300 segundos',
-  }).default(180),
-  eliminationMode: z.enum(['SINGLE_SHOT', 'PROGRESSIVE']).default('SINGLE_SHOT'),
+  }),
+  eliminationMode: z.enum(['SINGLE_SHOT', 'PROGRESSIVE']),
 });
 
 export const AdedonhaSettingsSchema = z.object({
@@ -27,13 +30,13 @@ export const AdedonhaSettingsSchema = z.object({
     .array(z.string().trim().min(2).max(40))
     .min(4, 'Escolha pelo menos 4 categorias')
     .max(10, 'Máximo de 10 categorias'),
-  alphabetMode: z.enum(['CLASSIC_BR', 'FULL']).default('CLASSIC_BR'),
+  alphabetMode: z.enum(['CLASSIC_BR', 'FULL']),
   totalRounds: z.number().int().refine((v) => [3, 5, 7, 10].includes(v), {
     message: 'Rodadas deve ser 3, 5, 7 ou 10',
-  }).default(5),
+  }),
   roundTimeLimitSeconds: z.number().int().refine((v) => [0, 120, 180].includes(v), {
     message: 'Tempo deve ser 0, 120 ou 180 segundos',
-  }).default(120),
+  }),
 });
 
 export const RushMapSelectionSchema = z.enum([
@@ -45,14 +48,32 @@ export const RushMapSelectionSchema = z.enum([
 ]);
 
 export const RushSettingsSchema = z.object({
-  mapSelection: RushMapSelectionSchema.default('RANDOM'),
+  mapSelection: RushMapSelectionSchema,
   matchDurationSeconds: z
     .number()
     .int()
     .refine((v): v is 180 | 210 | 240 => v === 180 || v === 210 || v === 240, {
       message: 'Duração da zona deve ser 180, 210 ou 240 segundos',
-    })
-    .default(210),
+    }),
+});
+
+export const SecretSettingsSchema = z.object({
+  packs: z
+    .array(z.enum(['PIOR_NOME', 'IMAGINACAO', 'BRASIL', 'COMPLETE', 'COTIDIANO']))
+    .min(1, 'Escolha pelo menos 1 pacote de perguntas')
+    .max(5),
+  totalRounds: z
+    .number()
+    .int()
+    .refine((v) => (SECRET_ROUND_OPTIONS as readonly number[]).includes(v), {
+      message: 'Rodadas deve ser 3, 5, 7 ou 10',
+    }),
+  answerSeconds: z
+    .number()
+    .int()
+    .refine((v) => (SECRET_ANSWER_SECONDS_OPTIONS as readonly number[]).includes(v), {
+      message: 'Tempo deve ser 45, 60 ou 90 segundos',
+    }),
 });
 
 export const RoomCreatePayloadSchema = z.object({
@@ -84,6 +105,7 @@ export const RoomUpdateSettingsSchema = z.object({
   impostorSettings: ImpostorSettingsSchema.partial().optional(),
   adedonhaSettings: AdedonhaSettingsSchema.partial().optional(),
   rushSettings: RushSettingsSchema.partial().optional(),
+  secretSettings: SecretSettingsSchema.partial().optional(),
 });
 
 export const RoomUpdateProfileSchema = z.object({
@@ -125,6 +147,16 @@ export const AdedonhaResolveDisputeSchema = z.object({
   categoryId: z.string().trim().min(1).max(60),
   normalizedAnswer: z.string().max(80),
   rejected: z.boolean(),
+});
+
+export const SecretSubmitAnswerSchema = z.object({
+  roomCode: RoomCodeSchema,
+  answer: z.string().max(200),
+});
+
+export const SecretCastVoteSchema = z.object({
+  roomCode: RoomCodeSchema,
+  optionId: z.string().trim().min(1).max(60),
 });
 
 export const RushInputPayloadSchema = z.object({

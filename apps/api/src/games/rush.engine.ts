@@ -10,6 +10,7 @@ import {
   RUSH_DASH_DURATION_MS,
   RUSH_DASH_SPEED,
   RUSH_FIRE_COOLDOWN_MS,
+  RUSH_FIRE_JITTER_MS,
   RUSH_INITIAL_ZONE_RADIUS,
   RUSH_LASER_RANGE,
   RUSH_MAG_SIZE,
@@ -34,6 +35,7 @@ import {
   RushRoomSettings,
   RushStandingEntry,
   RushPublicState,
+  assistRushShot,
   computeLaserHit,
   computeRushZoneRadius,
   findAutoAimAngle,
@@ -338,7 +340,7 @@ export class RushEngine {
         p.healing = false;
         p.healEndsAt = null;
       }
-      if (p.reloading || p.ammo <= 0 || nowMs < p.fireCooldownEndsAt) {
+      if (p.reloading || p.ammo <= 0 || nowMs < p.fireCooldownEndsAt - RUSH_FIRE_JITTER_MS) {
         return false;
       }
 
@@ -347,18 +349,21 @@ export class RushEngine {
           ? payload.angle
           : p.aimAngle;
 
+      const enemies = Array.from(state.players.values()).filter(
+        (other) => other.alive && other.playerId !== p.playerId,
+      );
       if (payload.autoAim) {
-        const enemies = Array.from(state.players.values())
-          .filter((other) => other.alive && other.playerId !== p.playerId)
-          .map((other) => ({ playerId: other.playerId, x: other.x, z: other.z }));
         fireAngle = findAutoAimAngle(p.x, p.z, fireAngle, enemies, state.map, RUSH_LASER_RANGE);
       }
+      // Decidida aqui para valer igual para todos, inclusive quem está com o app antigo
+      fireAngle = assistRushShot(p.x, p.z, fireAngle, enemies, state.map).angle;
 
       p.aimAngle = fireAngle;
       p.isAiming = false;
       p.aimLockEndsAt = nowMs + 260;
       p.ammo -= 1;
-      p.fireCooldownEndsAt = nowMs + RUSH_FIRE_COOLDOWN_MS;
+      // Conta do fim do intervalo anterior: a folga de rede não aumenta a cadência
+      p.fireCooldownEndsAt = Math.max(nowMs, p.fireCooldownEndsAt) + RUSH_FIRE_COOLDOWN_MS;
 
       const dirX = Math.cos(fireAngle);
       const dirZ = Math.sin(fireAngle);

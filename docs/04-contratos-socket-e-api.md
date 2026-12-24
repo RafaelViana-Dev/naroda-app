@@ -123,6 +123,17 @@
 
 ---
 
+## 5.3 Eventos Socket.IO — Resposta Secreta (Multiplayer)
+
+| Direção | Evento | Payload | Regra |
+| :--- | :--- | :--- | :--- |
+| Cliente -> Servidor | `secret:submit_answer` | `{ roomCode, answer }` | Só em `ANSWERING`; máximo de 60 caracteres. Abre a votação quando todos os conectados enviam. |
+| Cliente -> Servidor | `secret:cast_vote` | `{ roomCode, optionId }` | Só em `VOTING`; um voto por pessoa e nunca na própria resposta. |
+| Cliente -> Servidor | `secret:next_round` | `{ roomCode }` | Apenas Host em `RESULT`. |
+| Servidor -> Cliente (privado) | `secret:private_state` | `SecretPrivateState` | Própria resposta, opção bloqueada e voto. Reenviado na reconexão. |
+
+---
+
 ## 6. Fluxo de Sequência — Reconexão, Papel Privado e STOP! Atômico
 
 ```mermaid

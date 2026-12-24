@@ -605,6 +605,58 @@ export function HoraDoRushCardArt() {
   );
 }
 
+/**
+ * Ilustração vetorial estilo lápis de cor do card RESPOSTA SECRETA (bilhetes anônimos na urna).
+ */
+export function RespostaSecretaCardArt() {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Svg width="100%" height="100%" viewBox="0 0 240 160" preserveAspectRatio="xMidYMid slice">
+        <Rect x="0" y="0" width="240" height="160" fill="#65AED8" />
+        {Array.from({ length: 24 }).map((_, i) => (
+          <Line
+            key={i}
+            x1={-40 + i * 16}
+            y1={160}
+            x2={90 + i * 16}
+            y2={0}
+            stroke="rgba(46, 104, 140, 0.28)"
+            strokeWidth="5"
+          />
+        ))}
+        {/* Bilhetes entrando na urna */}
+        <G transform="rotate(-14 84 78)">
+          <Rect x="60" y="54" width="46" height="52" rx="4" fill="#FFFDF7" stroke={COLORS.ink} strokeWidth="2.6" />
+          <Path d="M68 68 H98 M68 78 H92" stroke={COLORS.ink} strokeWidth="2.6" strokeLinecap="round" />
+        </G>
+        <G transform="rotate(12 156 76)">
+          <Rect x="134" y="52" width="46" height="52" rx="4" fill="#F9E4A3" stroke={COLORS.ink} strokeWidth="2.6" />
+          <Path d="M142 66 H172 M142 76 H164" stroke={COLORS.ink} strokeWidth="2.6" strokeLinecap="round" />
+        </G>
+        <Rect x="98" y="50" width="44" height="54" rx="4" fill="#FFFDF7" stroke={COLORS.ink} strokeWidth="2.6" />
+        <SvgText
+          x="120"
+          y="86"
+          textAnchor="middle"
+          fill="#D9463E"
+          fontSize="32"
+          fontWeight="800"
+          fontFamily={Platform.OS === 'web' ? '"Fredoka", sans-serif' : undefined}
+        >
+          ?
+        </SvgText>
+        {/* Urna fazendo segredo */}
+        <Rect x="52" y="92" width="136" height="60" rx="10" fill="#EE6C52" stroke={COLORS.ink} strokeWidth="3" />
+        <Rect x="44" y="86" width="152" height="16" rx="6" fill="#F4B949" stroke={COLORS.ink} strokeWidth="3" />
+        <Circle cx="104" cy="118" r="3.4" fill={COLORS.ink} />
+        <Circle cx="136" cy="118" r="3.4" fill={COLORS.ink} />
+        <Path d="M112 134 Q120 129 128 134" stroke={COLORS.ink} strokeWidth="2.8" fill="none" strokeLinecap="round" />
+        <Rect x="116.5" y="120" width="7" height="26" rx="3.5" fill="#F1C19B" stroke={COLORS.ink} strokeWidth="2.2" />
+      </Svg>
+    </View>
+  );
+}
+
 interface PartyCrowdFooterProps {
   children?: React.ReactNode;
   style?: StyleProp<ViewStyle>;

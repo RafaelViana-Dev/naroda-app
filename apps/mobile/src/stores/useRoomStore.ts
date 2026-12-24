@@ -10,6 +10,8 @@ import {
   RoomPublicState,
   RushFrameSnapshot,
   RushRoomSettings,
+  SecretPrivateState,
+  SecretRoomSettings,
 } from '@naroda/shared';
 import { io, Socket } from 'socket.io-client';
 import { create } from 'zustand';
@@ -63,6 +65,9 @@ interface RoomState {
   connected: boolean;
   room: RoomPublicState | null;
   privateRole: ImpostorPrivateRole | null;
+  secretPrivate: SecretPrivateState | null;
+  /** Relógio do servidor menos o deste aparelho, para os contadores baterem em todos. */
+  serverClockOffsetMs: number;
   lastError: string | null;
   noticeBanner: string | null;
   stoppedCallback: StoppedCallback | null;
@@ -83,6 +88,7 @@ interface RoomState {
     impostorSettings?: Partial<ImpostorRoomSettings>;
     adedonhaSettings?: Partial<AdedonhaRoomSettings>;
     rushSettings?: Partial<RushRoomSettings>;
+    secretSettings?: Partial<SecretRoomSettings>;
   }) => Promise<boolean>;
   kickPlayer: (targetPlayerId: string) => Promise<boolean>;
   startGame: () => Promise<boolean>;
@@ -100,6 +106,10 @@ interface RoomState {
   resolveAdedonhaDispute: (categoryId: string, normalizedAnswer: string, rejected: boolean) => Promise<boolean>;
   nextAdedonhaCategory: () => Promise<boolean>;
   nextAdedonhaRound: () => Promise<boolean>;
+
+  submitSecretAnswer: (answer: string) => Promise<boolean>;
+  castSecretVote: (optionId: string) => Promise<boolean>;
+  nextSecretRound: () => Promise<boolean>;
 
   sendRushInput: (payload: {
     moveX: number;
@@ -145,6 +155,8 @@ export const useRoomStore = create<RoomState>((set, get) => ({
   connected: false,
   room: null,
   privateRole: null,
+  secretPrivate: null,
+  serverClockOffsetMs: 0,
   lastError: null,
   noticeBanner: null,
   stoppedCallback: null,
@@ -197,6 +209,10 @@ export const useRoomStore = create<RoomState>((set, get) => ({
         room,
         privateRole:
           room.status === 'LOBBY' || room.gameType !== 'IMPOSTOR' ? null : state.privateRole,
+        secretPrivate: room.secret ? state.secretPrivate : null,
+        serverClockOffsetMs: room.secret
+          ? room.secret.serverTime - Date.now()
+          : state.serverClockOffsetMs,
       }));
     });
 
@@ -207,6 +223,10 @@ export const useRoomStore = create<RoomState>((set, get) => ({
 
     socket.on('impostor:role_assigned', (role: ImpostorPrivateRole) => {
       set({ privateRole: role });
+    });
+
+    socket.on('secret:private_state', (secretPrivate: SecretPrivateState) => {
+      set({ secretPrivate });
     });
 
     socket.on('room:host_migrated', (event: HostMigratedEvent) => {
@@ -307,7 +327,7 @@ export const useRoomStore = create<RoomState>((set, get) => ({
       set({ lastError: res.error.message, room: null, privateRole: null });
       return null;
     }
-    set({ room: res.data.room, privateRole: res.data.privateRole });
+    set({ room: res.data.room, privateRole: res.data.privateRole, lastError: null });
     startKeepAliveIfNeeded(() => get().room !== null);
     return res.data.room;
   },
@@ -496,6 +516,30 @@ export const useRoomStore = create<RoomState>((set, get) => ({
     if (!socket || !room) return false;
     const res = await emitAck(socket, 'adedonha:next_round', { roomCode: room.code });
     if (!res.ok) set({ lastError: res.error.message });
+    return res.ok;
+  },
+
+  submitSecretAnswer: async (answer) => {
+    const { socket, room } = get();
+    if (!socket || !room) return false;
+    const res = await emitAck(socket, 'secret:submit_answer', { roomCode: room.code, answer });
+    set({ lastError: res.ok ? null : res.error.message });
+    return res.ok;
+  },
+
+  castSecretVote: async (optionId) => {
+    const { socket, room } = get();
+    if (!socket || !room) return false;
+    const res = await emitAck(socket, 'secret:cast_vote', { roomCode: room.code, optionId });
+    set({ lastError: res.ok ? null : res.error.message });
+    return res.ok;
+  },
+
+  nextSecretRound: async () => {
+    const { socket, room } = get();
+    if (!socket || !room) return false;
+    const res = await emitAck(socket, 'secret:next_round', { roomCode: room.code });
+    set({ lastError: res.ok ? null : res.error.message });
     return res.ok;
   },
 

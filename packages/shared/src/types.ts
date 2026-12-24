@@ -1,3 +1,5 @@
+import type { SecretPrivateState, SecretPublicState, SecretRoomSettings } from './secret';
+
 export type NarodaErrorCode =
   | 'VALIDATION_ERROR'
   | 'ROOM_NOT_FOUND'
@@ -15,7 +17,7 @@ export type AckResponse<T = null> =
   | { ok: true; data: T }
   | { ok: false; error: { code: NarodaErrorCode; message: string } };
 
-export type GameType = 'ADEDONHA' | 'IMPOSTOR' | 'HORA_DO_RUSH';
+export type GameType = 'ADEDONHA' | 'IMPOSTOR' | 'HORA_DO_RUSH' | 'RESPOSTA_SECRETA';
 export type RoomLifecycleStatus = 'LOBBY' | 'IN_GAME' | 'FINISHED';
 export type PlayerConnectionStatus = 'CONNECTED' | 'DISCONNECTED';
 
@@ -372,9 +374,11 @@ export interface RoomPublicState {
   impostorSettings: ImpostorRoomSettings;
   adedonhaSettings: AdedonhaRoomSettings;
   rushSettings: RushRoomSettings;
+  secretSettings: SecretRoomSettings;
   impostor: ImpostorPublicState | null;
   adedonha: AdedonhaPublicState | null;
   rush: RushPublicState | null;
+  secret: SecretPublicState | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -423,4 +427,5 @@ export interface ServerToClientEvents {
   'impostor:role_assigned': (role: ImpostorPrivateRole) => void;
   'adedonha:stopped': (payload: AdedonhaStoppedEvent) => void;
   'rush:snapshot': (payload: RushFrameSnapshot) => void;
+  'secret:private_state': (payload: SecretPrivateState) => void;
 }

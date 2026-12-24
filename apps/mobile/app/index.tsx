@@ -1,3 +1,4 @@
+import { GameType } from '@naroda/shared';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import {
@@ -23,6 +24,7 @@ import {
   ColorfulOutlineTitle,
   MaskingTape,
   PartyCrowdFooter,
+  RespostaSecretaCardArt,
   SintoniaCardArt,
   SketchRibbonBanner,
 } from '../src/components/SketchPrimitives';
@@ -97,7 +99,7 @@ export default function HomeScreen() {
     }
   };
 
-  const handleCreateMultiplayer = (gameType: 'ADEDONHA' | 'IMPOSTOR' | 'HORA_DO_RUSH') => {
+  const handleCreateMultiplayer = (gameType: GameType) => {
     ensureNickname(async () => {
       setCreatingRoom(true);
       clearError();
@@ -250,14 +252,21 @@ export default function HomeScreen() {
       title: 'BOMBA DE\nPALAVRAS!',
       kind: 'SINGLE',
       art: ART_BOMBA,
-      badge: 'Em breve',
+      badge: '2+ jogadores',
       tapeA: 'top-left',
       tapeB: 'bottom-right',
-      onPress: () =>
-        setInfoModal({
-          title: 'Bomba de Palavras!',
-          desc: 'Esse jogo de pressão no tempo está no forno! Enquanto isso, bora jogar Adedonha, Impostor ou Quem Sou Eu?',
-        }),
+      onPress: () => router.push('/bomba/local'),
+    },
+    {
+      id: 'resposta-secreta',
+      title: creatingRoom ? 'CRIANDO...' : 'RESPOSTA\nSECRETA',
+      kind: 'MULTI',
+      customArt: <RespostaSecretaCardArt />,
+      badge: '3+ jogadores',
+      tapeA: 'top-left',
+      tapeB: 'top-right',
+      disabled: creatingRoom,
+      onPress: () => handleCreateMultiplayer('RESPOSTA_SECRETA'),
     },
     {
       id: 'mimica',

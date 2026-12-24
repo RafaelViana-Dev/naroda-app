@@ -7,6 +7,7 @@ import {
   ImpostorPrivateRole,
   RoomPublicState,
   RushFrameSnapshot,
+  SecretPrivateState,
   avatarFromSeed,
 } from '@naroda/shared';
 import { io, Socket } from 'socket.io-client';
@@ -40,6 +41,7 @@ describe('NaRoda Multiplayer E2E (NestJS + Socket.IO real)', () => {
     process.env.NARODA_ROULETTE_MS = '80';
     process.env.NARODA_RUSH_COUNTDOWN_MS = '80';
     process.env.NARODA_RUSH_TICK_MS = '30';
+    process.env.NARODA_SECRET_QUESTION_MS = '60';
     delete process.env.DATABASE_URL;
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -313,6 +315,154 @@ describe('NaRoda Multiplayer E2E (NestJS + Socket.IO real)', () => {
     expect(finalRoom.status).toBe('FINISHED');
   });
 
+  it('simula partida completa de Resposta Secreta sem vazar autores antes do resultado', async () => {
+    const ids = ['sec-p1', 'sec-p2', 'sec-p3'];
+    const clients = await Promise.all(ids.map((id) => connectClient(id)));
+    const [c1, c2, c3] = clients;
+    const created = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:create', {
+      playerId: ids[0],
+      nickname: 'Ana',
+      avatar: '😎',
+      gameType: 'RESPOSTA_SECRETA',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const roomCode = created.data.room.code;
+    const join = (i: number, nickname: string) =>
+      emitWithAck(clients[i], 'room:join', { roomCode, playerId: ids[i], nickname, avatar: '🔥' });
+    await join(1, 'Bia');
+
+    // Com 2 pessoas não começa
+    const early = await emitWithAck(c1, 'room:start_game', { roomCode });
+    expect(early.ok).toBe(false);
+    await join(2, 'Caio');
+
+    const settings = await emitWithAck<{ room: RoomPublicState }>(c1, 'room:update_settings', {
+      roomCode,
+      secretSettings: { totalRounds: 3 },
+    });
+    expect(settings.ok && settings.data.room.secretSettings).toMatchObject({
+      totalRounds: 3,
+      answerSeconds: 60,
+    });
+
+    const waitPhase = (phase: string, round: number) =>
+      waitForEvent<RoomPublicState>(
+        c1,
+        'room:state_updated',
+        (r) => r.secret?.phase === phase && r.secret.roundNumber === round,
+      );
+    const questions = new Set<string>();
+
+    for (let round = 1; round <= 3; round += 1) {
+      const answering = waitPhase('ANSWERING', round);
+      const start = await emitWithAck(c1, round === 1 ? 'room:start_game' : 'secret:next_round', {
+        roomCode,
+      });
+      expect(start.ok).toBe(true);
+      questions.add((await answering).secret!.question.id);
+
+      const privates = clients.map((c) =>
+        waitForEvent<SecretPrivateState>(
+          c,
+          'secret:private_state',
+          (s) => s.roundNumber === round && s.ownOptionId !== null,
+        ),
+      );
+      const voting = waitPhase('VOTING', round);
+      const partial = waitForEvent<RoomPublicState>(
+        c2,
+        'room:state_updated',
+        (r) => r.secret?.submittedPlayerIds.length === 1,
+      );
+      await emitWithAck(c1, 'secret:submit_answer', { roomCode, answer: '  Academia   Zero  ' });
+      expect(JSON.stringify((await partial).secret)).not.toContain('Academia');
+      await emitWithAck(c2, 'secret:submit_answer', { roomCode, answer: 'Resposta da Bia' });
+      await emitWithAck(c3, 'secret:submit_answer', { roomCode, answer: 'Resposta do Caio' });
+
+      const votingRoom = await voting;
+      expect(votingRoom.secret!.options).toHaveLength(3);
+      expect(votingRoom.secret!.options.map((o) => Object.keys(o).sort())).toEqual(
+        Array(3).fill(['id', 'text']),
+      );
+      expect(votingRoom.secret!.results).toEqual([]);
+      const own = (await Promise.all(privates)).map((s) => s.ownOptionId!);
+
+      const self = await emitWithAck(c1, 'secret:cast_vote', { roomCode, optionId: own[0] });
+      expect(!self.ok && self.error.code).toBe('SELF_VOTE_FORBIDDEN');
+
+      const result = waitPhase('RESULT', round);
+      await emitWithAck(c2, 'secret:cast_vote', { roomCode, optionId: own[0] });
+      await emitWithAck(c3, 'secret:cast_vote', { roomCode, optionId: own[0] });
+      await emitWithAck(c1, 'secret:cast_vote', { roomCode, optionId: own[1] });
+      const done = await result;
+      expect(done.secret!.results[0]).toMatchObject({
+        text: 'Academia Zero',
+        points: 300,
+        unanimous: true,
+      });
+      expect(done.players.map((p) => p.score)).toEqual([300 * round, 100 * round, 0]);
+      expect(done.status).toBe(round === 3 ? 'FINISHED' : 'IN_GAME');
+    }
+    expect(questions.size).toBe(3);
+
+    const afterEnd = await emitWithAck(c1, 'secret:next_round', { roomCode });
+    expect(afterEnd.ok).toBe(false);
+  });
+
+  it('Resposta Secreta não trava quando alguém sai e aceita reconexão', async () => {
+    const ids = ['out-p1', 'out-p2', 'out-p3', 'out-p4'];
+    const clients = await Promise.all(ids.map((id) => connectClient(id)));
+    const created = await emitWithAck<{ room: RoomPublicState }>(clients[0], 'room:create', {
+      playerId: ids[0],
+      nickname: 'Host',
+      avatar: '😎',
+      gameType: 'RESPOSTA_SECRETA',
+    });
+    if (!created.ok) throw new Error('sala não criada');
+    const roomCode = created.data.room.code;
+    for (let i = 1; i < 4; i += 1) {
+      await emitWithAck(clients[i], 'room:join', {
+        roomCode,
+        playerId: ids[i],
+        nickname: `Pessoa ${i}`,
+        avatar: '🔥',
+      });
+    }
+    const waitPhase = (phase: string) =>
+      waitForEvent<RoomPublicState>(clients[0], 'room:state_updated', (r) => r.secret?.phase === phase);
+    const answering = waitPhase('ANSWERING');
+    await emitWithAck(clients[0], 'room:start_game', { roomCode });
+    await answering;
+
+    const voting = waitPhase('VOTING');
+    for (let i = 0; i < 3; i += 1) {
+      await emitWithAck(clients[i], 'secret:submit_answer', { roomCode, answer: `Resposta ${i}` });
+    }
+    clients[3].disconnect(); // só faltava esta pessoa
+    expect((await voting).secret!.options).toHaveLength(3);
+
+    // Reconecta e recebe de volta a própria resposta
+    const back = await connectClient(ids[1]);
+    const restored = waitForEvent<SecretPrivateState>(back, 'secret:private_state');
+    await emitWithAck(back, 'room:reconnect', { roomCode, playerId: ids[1] });
+    expect(await restored).toMatchObject({ answer: 'Resposta 1', votedOptionId: null });
+
+    // Quem saiu da sala de vez também não trava a votação
+    const optionOf = async (socket: Socket, i: number) => {
+      const wait = waitForEvent<SecretPrivateState>(socket, 'secret:private_state');
+      await emitWithAck(socket, 'room:reconnect', { roomCode, playerId: ids[i] });
+      return (await wait).ownOptionId!;
+    };
+    const own0 = await optionOf(clients[0], 0);
+    const own1 = await optionOf(back, 1);
+    await emitWithAck(back, 'secret:cast_vote', { roomCode, optionId: own0 });
+    await emitWithAck(clients[0], 'secret:cast_vote', { roomCode, optionId: own1 });
+    const result = waitPhase('RESULT');
+    await emitWithAck(clients[2], 'room:leave', { roomCode });
+    expect((await result).secret!.results).toHaveLength(3);
+  });
+
   it('simula partida multiplayer de Hora do Rush com 3 clientes reais via Socket.IO', async () => {
     const c1 = await connectClient('rush-p1');
     const c2 = await connectClient('rush-p2');
@@ -389,5 +539,60 @@ describe('NaRoda Multiplayer E2E (NestJS + Socket.IO real)', () => {
     const finishedRoom = await finishedPromise;
     expect(finishedRoom.rush?.winnerPlayerId).toBe('rush-p1');
     expect(finishedRoom.rush?.standings).toHaveLength(3);
+  });
+
+  it('Lobby: mudar uma regra mantém as outras já escolhidas, em todos os jogos', async () => {
+    const host = await connectClient('host-regras');
+    const created = await emitWithAck<{ room: RoomPublicState }>(host, 'room:create', {
+      playerId: 'host-regras',
+      nickname: 'Ana',
+      avatar: avatarFromSeed('regras'),
+      gameType: 'ADEDONHA',
+    });
+    if (!created.ok) throw new Error(created.error.message);
+    const roomCode = created.data.room.code;
+    const update = async (changes: object): Promise<RoomPublicState> => {
+      const res = await emitWithAck<{ room: RoomPublicState }>(host, 'room:update_settings', {
+        roomCode,
+        ...changes,
+      });
+      if (!res.ok) throw new Error(res.error.message);
+      return res.data.room;
+    };
+
+    await update({
+      adedonhaSettings: { totalRounds: 10, alphabetMode: 'FULL', roundTimeLimitSeconds: 180 },
+      impostorSettings: {
+        variant: 'UNDERCOVER',
+        discussionSeconds: 300,
+        showCategoryToImpostor: false,
+        eliminationMode: 'PROGRESSIVE',
+      },
+      rushSettings: { mapSelection: 'quadra-urbana', matchDurationSeconds: 240 },
+      secretSettings: { totalRounds: 7, answerSeconds: 90 },
+    });
+    const room = await update({
+      adedonhaSettings: { roundTimeLimitSeconds: 0 },
+      impostorSettings: { discussionSeconds: 120 },
+      rushSettings: { mapSelection: 'feira-noturna' },
+      secretSettings: { answerSeconds: 45 },
+    });
+
+    expect.soft(room.adedonhaSettings).toMatchObject({
+      totalRounds: 10,
+      alphabetMode: 'FULL',
+      roundTimeLimitSeconds: 0,
+    });
+    expect.soft(room.impostorSettings).toMatchObject({
+      variant: 'UNDERCOVER',
+      discussionSeconds: 120,
+      showCategoryToImpostor: false,
+      eliminationMode: 'PROGRESSIVE',
+    });
+    expect.soft(room.rushSettings).toMatchObject({
+      mapSelection: 'feira-noturna',
+      matchDurationSeconds: 240,
+    });
+    expect.soft(room.secretSettings).toMatchObject({ totalRounds: 7, answerSeconds: 45 });
   });
 });

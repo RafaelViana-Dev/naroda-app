@@ -39,6 +39,13 @@ export const RUSH_BULLET_SPEED = 44.0; // u/s
 export const RUSH_LASER_RANGE = 13.5;
 export const RUSH_FIRE_COOLDOWN_MS = 240;
 export const RUSH_RELOAD_DURATION_MS = 1350;
+/** Folga do servidor para tiros que chegam um pouco cedo por oscilação da rede. */
+export const RUSH_FIRE_JITTER_MS = 45;
+
+/** Assistência de tiro: o quanto a mira pode passar longe do corpo e ainda grudar (unidades). */
+export const RUSH_ASSIST_GAP = 0.45;
+/** Assistência de tiro: maior curva que ela pode dar no disparo. */
+export const RUSH_ASSIST_MAX_TURN = (9 * Math.PI) / 180;
 
 export const RUSH_MAX_MEDKITS_CARRIED = 2;
 export const RUSH_MEDKIT_HEAL_AMOUNT = 100;
@@ -607,6 +614,112 @@ export function findAutoAimAngle(
   }
 
   return bestAngle ?? fallbackAngle;
+}
+
+export interface RushAssistTarget {
+  playerId: string;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  dashing: boolean;
+}
+
+export interface RushAssistResult {
+  angle: number;
+  /** Quem o tiro deve acertar, com ou sem ajuda. null = ninguém perto da mira. */
+  targetId: string | null;
+}
+
+/**
+ * Assistência sutil de tiro ("bullet magnetism"): só curva o disparo que passaria raspando.
+ * - Tiro que já acertaria sai exatamente como foi mirado.
+ * - Mira longe do alvo, alvo atrás de cobertura ou fora do alcance: nenhuma ajuda.
+ * - Compensa a corrida do alvo durante o voo da bala, mas não o dash: desviar continua valendo.
+ * - Curva só o necessário para pegar no corpo, sem puxar para o centro.
+ */
+export function assistRushShot(
+  shooterX: number,
+  shooterZ: number,
+  angle: number,
+  enemies: readonly RushAssistTarget[],
+  map: RushMapDefinition,
+): RushAssistResult {
+  const hitRadius = RUSH_PLAYER_RADIUS + RUSH_BULLET_RADIUS;
+  const flightSeconds = RUSH_LASER_RANGE / RUSH_BULLET_SPEED;
+  const angleFromAim = (x: number, z: number) => {
+    const diff = Math.atan2(z - shooterZ, x - shooterX) - angle;
+    return Math.atan2(Math.sin(diff), Math.cos(diff));
+  };
+  const isClear = (shotAngle: number, distance: number) =>
+    !computeLaserHit(shooterX, shooterZ, shotAngle, Math.max(0.01, distance), map).hitObstacle;
+
+  const muzzleX = shooterX + Math.cos(angle) * RUSH_MUZZLE_OFFSET;
+  const muzzleZ = shooterZ + Math.sin(angle) * RUSH_MUZZLE_OFFSET;
+  let bestTurn: number | null = null;
+  let bestId: string | null = null;
+
+  for (const enemy of enemies) {
+    const vx = enemy.dashing ? 0 : enemy.vx;
+    const vz = enemy.dashing ? 0 : enemy.vz;
+
+    // Sem ajuda já acerta? Bala vista a partir do alvo em movimento.
+    const hitT = segmentHitsCircle2D(
+      muzzleX,
+      muzzleZ,
+      muzzleX + (Math.cos(angle) * RUSH_BULLET_SPEED - vx) * flightSeconds,
+      muzzleZ + (Math.sin(angle) * RUSH_BULLET_SPEED - vz) * flightSeconds,
+      enemy.x,
+      enemy.z,
+      hitRadius * 0.85,
+    );
+    if (hitT !== null && isClear(angle, RUSH_MUZZLE_OFFSET + hitT * RUSH_LASER_RANGE)) {
+      return { angle, targetId: enemy.playerId };
+    }
+    if (enemy.dashing) continue;
+
+    // Onde o alvo vai estar quando a bala chegar (sem atravessar paredes)
+    let futureX = enemy.x;
+    let futureZ = enemy.z;
+    let distance = Math.hypot(futureX - shooterX, futureZ - shooterZ);
+    for (let i = 0; i < 3; i += 1) {
+      const t = Math.max(0, distance - RUSH_MUZZLE_OFFSET) / RUSH_BULLET_SPEED;
+      const future = resolveCircleArenaCollision(
+        enemy.x + vx * t,
+        enemy.z + vz * t,
+        RUSH_PLAYER_RADIUS,
+        map,
+      );
+      futureX = future.x;
+      futureZ = future.z;
+      distance = Math.hypot(futureX - shooterX, futureZ - shooterZ);
+    }
+    if (distance < 1e-3 || distance > RUSH_LASER_RANGE + RUSH_MUZZLE_OFFSET) continue;
+
+    // A mira precisa passar perto de onde ele está ou de onde vai estar
+    const nowDiff = angleFromAim(enemy.x, enemy.z);
+    const futureDiff = angleFromAim(futureX, futureZ);
+    const nowDistance = Math.hypot(enemy.x - shooterX, enemy.z - shooterZ);
+    const passesNear = [
+      [nowDiff, nowDistance],
+      [futureDiff, distance],
+    ].some(
+      ([diff, dist]) =>
+        Math.abs(diff) < Math.PI / 2 &&
+        dist * Math.sin(Math.abs(diff)) <= hitRadius + RUSH_ASSIST_GAP,
+    );
+    if (!passesNear) continue;
+
+    const bodyAngle = Math.asin(Math.min(1, (hitRadius * 0.4) / distance));
+    const turn = Math.sign(futureDiff) * Math.max(0, Math.abs(futureDiff) - bodyAngle);
+    if (Math.abs(turn) > RUSH_ASSIST_MAX_TURN) continue;
+    if (bestTurn !== null && Math.abs(turn) >= Math.abs(bestTurn)) continue;
+    if (!isClear(angle + turn, distance - RUSH_PLAYER_RADIUS)) continue;
+    bestTurn = turn;
+    bestId = enemy.playerId;
+  }
+
+  return { angle: angle + (bestTurn ?? 0), targetId: bestId };
 }
 
 /**

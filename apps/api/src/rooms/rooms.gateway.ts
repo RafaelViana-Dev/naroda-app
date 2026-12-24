@@ -18,6 +18,7 @@ import {
   ImpostorLastGuessSchema,
   ImpostorPrivateRole,
   NarodaErrorCode,
+  PlayerInRoom,
   RoomCodeOnlySchema,
   RoomCreatePayloadSchema,
   RoomJoinPayloadSchema,
@@ -31,17 +32,25 @@ import {
   RUSH_MAX_PLAYERS,
   RUSH_MIN_PLAYERS,
   RUSH_TICK_MS,
+  SECRET_MIN_PLAYERS,
+  SecretCastVoteSchema,
+  SecretSubmitAnswerSchema,
 } from '@naroda/shared';
 import { Server, Socket } from 'socket.io';
 import { CatalogService } from '../catalog/catalog.service';
 import { AdedonhaEngine } from '../games/adedonha.engine';
 import { ImpostorEngine } from '../games/impostor.engine';
 import { RushEngine } from '../games/rush.engine';
+import { SecretEngine } from '../games/secret.engine';
 import {
   DISCONNECT_GRACE_MS,
   InternalRoom,
   RoomStoreService,
 } from './room-store.service';
+
+const SECRET_VOTING_MS = 40_000;
+/** Folga para a resposta enviada automaticamente pelo celular quando o tempo zera. */
+const SECRET_COLLECT_GRACE_MS = 1500;
 
 interface SocketSession {
   playerId: string;
@@ -101,6 +110,7 @@ export class RoomsGateway
           this.scheduleDisconnectGuards(room, session.playerId);
           this.reconcileAdedonhaAfterPlayerExit(room);
           this.reconcileRushAfterPlayerExit(room, session.playerId, false);
+          this.reconcileSecretAfterPlayerExit(room);
           this.broadcastRoomState(room);
         }
       }
@@ -149,6 +159,7 @@ export class RoomsGateway
     if (privateRole) {
       client.emit('impostor:role_assigned', privateRole);
     }
+    this.emitSecretPrivateState(room, playerId);
     this.broadcastRoomState(room);
     return {
       ok: true,
@@ -184,6 +195,7 @@ export class RoomsGateway
     if (privateRole) {
       client.emit('impostor:role_assigned', privateRole);
     }
+    this.emitSecretPrivateState(room, playerId);
     this.broadcastRoomState(room);
     return {
       ok: true,
@@ -220,6 +232,7 @@ export class RoomsGateway
       }
       this.reconcileAdedonhaAfterPlayerExit(room);
       this.reconcileRushAfterPlayerExit(room, session.playerId, true);
+      this.reconcileSecretAfterPlayerExit(room);
       this.broadcastRoomState(room);
     }
     return { ok: true, data: null };
@@ -274,6 +287,7 @@ export class RoomsGateway
       impostorSettings: parsed.data.impostorSettings,
       adedonhaSettings: parsed.data.adedonhaSettings,
       rushSettings: parsed.data.rushSettings,
+      secretSettings: parsed.data.secretSettings,
     });
     this.broadcastRoomState(room);
     return { ok: true, data: { room: this.roomStore.toPublicState(room) } };
@@ -316,6 +330,7 @@ export class RoomsGateway
     this.roomStore.removePlayerVoluntarily(room, targetPlayerId);
     this.reconcileAdedonhaAfterPlayerExit(room);
     this.reconcileRushAfterPlayerExit(room, targetPlayerId, true);
+    this.reconcileSecretAfterPlayerExit(room);
     this.broadcastRoomState(room);
     return { ok: true, data: null };
   }
@@ -743,6 +758,94 @@ export class RoomsGateway
   }
 
   // ==========================================
+  // Resposta Secreta Multiplayer
+  // ==========================================
+
+  @SubscribeMessage('secret:submit_answer')
+  handleSecretSubmitAnswer(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = SecretSubmitAnswerSchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
+      return this.fail('VALIDATION_ERROR', 'Resposta inválida.');
+    }
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.secret) {
+      return this.fail('ROOM_NOT_FOUND', 'Partida não encontrada.');
+    }
+    const result = SecretEngine.submitAnswer(room.secret, session.playerId, parsed.data.answer);
+    if (!result.ok) {
+      return this.fail(result.code, result.message);
+    }
+    if (SecretEngine.allAnswered(room.secret, this.roomStore.getConnectedActiveIds(room))) {
+      this.openSecretVoting(room);
+    } else {
+      room.updatedAt = Date.now();
+      this.emitSecretPrivateState(room, session.playerId);
+      this.broadcastRoomState(room);
+    }
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('secret:cast_vote')
+  handleSecretCastVote(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = SecretCastVoteSchema.safeParse(raw);
+    const session = this.playerSessionBySocketId.get(client.id);
+    if (!parsed.success || !session) {
+      return this.fail('VALIDATION_ERROR', 'Voto inválido.');
+    }
+    const room = this.roomStore.getRoom(parsed.data.roomCode);
+    if (!room || !room.secret) {
+      return this.fail('ROOM_NOT_FOUND', 'Partida não encontrada.');
+    }
+    const result = SecretEngine.castVote(room.secret, session.playerId, parsed.data.optionId);
+    if (!result.ok) {
+      return this.fail(result.code, result.message);
+    }
+    this.emitSecretPrivateState(room, session.playerId);
+    if (SecretEngine.allVoted(room.secret, this.roomStore.getConnectedActiveIds(room))) {
+      this.finishSecretRound(room);
+    } else {
+      room.updatedAt = Date.now();
+      this.broadcastRoomState(room);
+    }
+    return { ok: true, data: null };
+  }
+
+  @SubscribeMessage('secret:next_round')
+  handleSecretNextRound(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() raw: unknown,
+  ): AckResponse<null> {
+    const parsed = RoomCodeOnlySchema.safeParse(raw);
+    if (!parsed.success) {
+      return this.fail('VALIDATION_ERROR', 'Código inválido.');
+    }
+    const check = this.requireHostRoom(client, parsed.data.roomCode);
+    if (!check.ok) {
+      return check;
+    }
+    const { room } = check;
+    if (!room.secret || room.secret.phase !== 'RESULT' || room.status !== 'IN_GAME') {
+      return this.fail('INVALID_PHASE', 'Não é possível avançar de rodada agora.');
+    }
+    const players = this.roomStore.promoteWaitingPlayers(room);
+    if (players.length < SECRET_MIN_PLAYERS) {
+      return this.fail(
+        'MIN_PLAYERS_NOT_MET',
+        `São necessários pelo menos ${SECRET_MIN_PLAYERS} jogadores conectados para continuar.`,
+      );
+    }
+    this.startSecretRound(room, room.secret.roundNumber + 1, players);
+    return { ok: true, data: null };
+  }
+
+  // ==========================================
   // Auxiliares internos
   // ==========================================
 
@@ -752,7 +855,13 @@ export class RoomsGateway
   ): Promise<AckResponse<{ room: RoomPublicState }>> {
     const activePlayers = this.roomStore.promoteWaitingPlayers(room);
     const minRequired =
-      room.gameType === 'IMPOSTOR' ? 3 : room.gameType === 'HORA_DO_RUSH' ? RUSH_MIN_PLAYERS : 2;
+      room.gameType === 'IMPOSTOR'
+        ? 3
+        : room.gameType === 'RESPOSTA_SECRETA'
+          ? SECRET_MIN_PLAYERS
+          : room.gameType === 'HORA_DO_RUSH'
+            ? RUSH_MIN_PLAYERS
+            : 2;
     if (activePlayers.length < minRequired) {
       return this.fail(
         'MIN_PLAYERS_NOT_MET',
@@ -778,6 +887,7 @@ export class RoomsGateway
     }
 
     room.status = 'IN_GAME';
+    room.secret = null;
     room.updatedAt = Date.now();
 
     if (room.gameType === 'IMPOSTOR') {
@@ -814,6 +924,11 @@ export class RoomsGateway
         RushEngine.toSnapshot(room.rush, room.code, Date.now(), false),
       );
       this.startRushLoop(room);
+    } else if (room.gameType === 'RESPOSTA_SECRETA') {
+      room.impostor = null;
+      room.adedonha = null;
+      room.rush = null;
+      this.startSecretRound(room, 1, activePlayers);
     } else {
       room.impostor = null;
       room.rush = null;
@@ -955,6 +1070,97 @@ export class RoomsGateway
     }
     room.updatedAt = Date.now();
     this.broadcastRoomState(room);
+  }
+
+  private startSecretRound(
+    room: InternalRoom,
+    roundNumber: number,
+    players: readonly PlayerInRoom[],
+  ): void {
+    this.roomStore.clearGameTimers(room);
+    const questionMs = Number(process.env.NARODA_SECRET_QUESTION_MS ?? 4000);
+    room.secret = SecretEngine.createRound(
+      roundNumber,
+      players,
+      room.secretSettings,
+      room.usedSecretQuestionIds,
+      room.lastSecretQuestionId,
+      Date.now() + questionMs,
+    );
+    room.lastSecretQuestionId = room.secret.question.id;
+    this.publishSecretPhase(room);
+
+    this.scheduleSecret(room, questionMs, () => {
+      if (room.secret?.phase !== 'QUESTION') return;
+      const answerMs = Number(
+        process.env.NARODA_SECRET_ANSWER_MS ?? room.secret.settings.answerSeconds * 1000,
+      );
+      SecretEngine.openAnswering(room.secret, Date.now() + answerMs);
+      this.publishSecretPhase(room);
+      this.scheduleSecret(room, answerMs + SECRET_COLLECT_GRACE_MS, () =>
+        this.openSecretVoting(room),
+      );
+    });
+  }
+
+  private openSecretVoting(room: InternalRoom): void {
+    if (room.secret?.phase !== 'ANSWERING') return;
+    this.roomStore.clearGameTimers(room);
+    const votingMs = Number(process.env.NARODA_SECRET_VOTING_MS ?? SECRET_VOTING_MS);
+    const { votingOpened } = SecretEngine.openVoting(
+      room.secret,
+      room.players,
+      Date.now() + votingMs,
+    );
+    this.publishSecretPhase(room);
+    if (votingOpened) {
+      this.scheduleSecret(room, votingMs, () => this.finishSecretRound(room));
+    }
+  }
+
+  private finishSecretRound(room: InternalRoom): void {
+    if (room.secret?.phase !== 'VOTING') return;
+    this.roomStore.clearGameTimers(room);
+    SecretEngine.finishVoting(room.secret, room.players);
+    this.publishSecretPhase(room);
+  }
+
+  private scheduleSecret(room: InternalRoom, delayMs: number, run: () => void): void {
+    room.timers.secret = setTimeout(run, delayMs);
+    room.timers.secret.unref();
+  }
+
+  /** Mudança de fase: manda a parte privada de cada pessoa e depois o estado público. */
+  private publishSecretPhase(room: InternalRoom): void {
+    if (!room.secret) return;
+    if (room.secret.phase === 'RESULT' && SecretEngine.isFinalRound(room.secret)) {
+      room.status = 'FINISHED';
+    }
+    room.updatedAt = Date.now();
+    for (const playerId of room.secret.activePlayerIds) {
+      this.emitSecretPrivateState(room, playerId);
+    }
+    this.broadcastRoomState(room);
+  }
+
+  private emitSecretPrivateState(room: InternalRoom, playerId: string): void {
+    const socketId = this.socketByPlayerId.get(playerId);
+    if (!socketId || !room.secret) return;
+    const state = SecretEngine.getPrivateState(room.secret, room.code, playerId);
+    if (state) {
+      this.server.to(socketId).emit('secret:private_state', state);
+    }
+  }
+
+  /** Quem saiu não pode travar a rodada: se só faltava essa pessoa, a fase avança. */
+  private reconcileSecretAfterPlayerExit(room: InternalRoom): void {
+    if (!room.secret) return;
+    const connectedIds = this.roomStore.getConnectedActiveIds(room);
+    if (room.secret.phase === 'ANSWERING' && SecretEngine.allAnswered(room.secret, connectedIds)) {
+      this.openSecretVoting(room);
+    } else if (room.secret.phase === 'VOTING' && SecretEngine.allVoted(room.secret, connectedIds)) {
+      this.finishSecretRound(room);
+    }
   }
 
   private emitImpostorPrivateRoles(room: InternalRoom): void {

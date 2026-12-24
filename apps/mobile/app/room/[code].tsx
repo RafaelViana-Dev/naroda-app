@@ -17,6 +17,7 @@ import {
   RUSH_MAPS,
   RUSH_MATCH_DURATIONS,
   RUSH_MAX_PLAYERS,
+  SECRET_MIN_PLAYERS,
   getImpostorCountBounds,
   isValidAdedonhaAnswer,
   startsWithNormalizedLetter,
@@ -34,6 +35,8 @@ import {
   SketchRibbonBanner,
 } from '../../src/components/SketchPrimitives';
 import { HoraDoRushScreen } from '../../src/rush/HoraDoRushScreen';
+import { RespostaSecretaGame } from '../../src/secret/RespostaSecretaGame';
+import { SecretSettingsCard } from '../../src/secret/SecretSettingsCard';
 import { useCatalogStore } from '../../src/stores/useCatalogStore';
 import { useProfileStore } from '../../src/stores/useProfileStore';
 import { useRoomStore } from '../../src/stores/useRoomStore';
@@ -361,7 +364,12 @@ export default function RoomScreen() {
   // ==========================================
   if (room.status === 'LOBBY') {
     const impBounds = getImpostorCountBounds(Math.max(3, room.players.length));
-    const minToStart = room.gameType === 'IMPOSTOR' ? 3 : 2;
+    const minToStart =
+      room.gameType === 'IMPOSTOR'
+        ? 3
+        : room.gameType === 'RESPOSTA_SECRETA'
+          ? SECRET_MIN_PLAYERS
+          : 2;
     const connectedCount = room.players.filter((p) => p.connectionStatus === 'CONNECTED').length;
     const tooManyForRush =
       room.gameType === 'HORA_DO_RUSH' && connectedCount > RUSH_MAX_PLAYERS;
@@ -455,7 +463,7 @@ export default function RoomScreen() {
 
         {/* Seletor de Jogo + Regras */}
         <Text style={styles.sectionLabel}>Jogo da sala</Text>
-        <View style={styles.rowGap}>
+        <View style={[styles.rowGap, { flexWrap: 'wrap' }]}>
           <Pressable
             disabled={!isHost}
             onPress={() => void store.updateSettings({ gameType: 'ADEDONHA' })}
@@ -506,6 +514,19 @@ export default function RoomScreen() {
             >
               Rush 3D
             </Text>
+          </Pressable>
+          <Pressable
+            disabled={!isHost}
+            onPress={() => void store.updateSettings({ gameType: 'RESPOSTA_SECRETA' })}
+            style={[
+              styles.chip,
+              room.gameType === 'RESPOSTA_SECRETA' && [
+                styles.chipActive,
+                { backgroundColor: COLORS.gameRespostaSecreta },
+              ],
+            ]}
+          >
+            <Text style={styles.chipText}>Resposta Secreta</Text>
           </Pressable>
         </View>
 
@@ -638,6 +659,12 @@ export default function RoomScreen() {
               </Pressable>
             </View>
           </View>
+        ) : room.gameType === 'RESPOSTA_SECRETA' ? (
+          <SecretSettingsCard
+            settings={room.secretSettings}
+            editable={isHost}
+            onChange={(secretSettings) => void store.updateSettings({ secretSettings })}
+          />
         ) : room.gameType === 'HORA_DO_RUSH' ? (
           <View style={styles.settingsCard}>
             <MaskingTape position="top-right" width={36} height={11} />
@@ -861,6 +888,30 @@ export default function RoomScreen() {
           </Text>
         </View>
       </View>,
+    );
+  }
+
+  // ==========================================
+  // RESPOSTA SECRETA
+  // ==========================================
+  if (room.gameType === 'RESPOSTA_SECRETA' && room.secret) {
+    return renderPageShell(
+      <ScrollView
+        key={`${room.secret.roundNumber}-${room.secret.phase}`}
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
+        {renderHeader()}
+        {renderBanners()}
+        <RespostaSecretaGame
+          room={room}
+          secret={room.secret}
+          playerId={playerId}
+          isHost={isHost}
+        />
+      </ScrollView>,
     );
   }
 
@@ -1924,7 +1975,8 @@ const styles = StyleSheet.create({
   },
   rowGap: { flexDirection: 'row', gap: SPACING.sm },
   chip: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '45%',
     minHeight: 46,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.bgCard,

@@ -8,6 +8,7 @@ import {
   RushEventKind,
   RushFrameSnapshot,
   RushMapId,
+  assistRushShot,
   computeLaserHit,
   getRushMapById,
   resolveCircleArenaCollision,
@@ -503,6 +504,18 @@ export class RushSceneController {
         otherEnemies,
       );
 
+      // Retícula acende também quando a assistência de tiro vai pegar alguém
+      const assistLocked =
+        isLocal &&
+        p.alive &&
+        assistRushShot(
+          targetX,
+          targetZ,
+          effectiveAngle,
+          alivePlayers.filter((o) => o.playerId !== p.playerId),
+          this.mapDef,
+        ).targetId !== null;
+
       const animRes = updateAvatar3DRig(rig, {
         x: targetX,
         z: targetZ,
@@ -511,7 +524,7 @@ export class RushSceneController {
         aimAngle: effectiveAngle,
         dashAngle,
         laserDistance: laserHit.distance,
-        laserHitsEnemy: laserHit.hitPlayerId !== null,
+        laserHitsEnemy: isLocal ? assistLocked : laserHit.hitPlayerId !== null,
         isAiming: effectiveAiming,
         reloading: p.reloading,
         reloadProgress: p.reloadProgress,

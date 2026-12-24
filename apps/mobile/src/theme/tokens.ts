@@ -58,6 +58,7 @@ export const COLORS = {
   gameBomba: '#EE6C52',
   gameMimica: '#54AE76',
   gameSintonia: '#C26CA5',
+  gameRespostaSecreta: '#65AED8',
   impostorSurface: '#F3EBF8',
 
   // Estados semânticos

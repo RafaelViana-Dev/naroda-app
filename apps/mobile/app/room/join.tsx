@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { RoomPreviewResponse, sanitizeRoomCode } from '@naroda/shared';
+import { GameType, RoomPreviewResponse, sanitizeRoomCode } from '@naroda/shared';
 import { AvatarView } from '../../src/components/AvatarView';
 import { Icon } from '../../src/components/Icon';
 import { NarodaButton } from '../../src/components/NarodaButton';
@@ -26,6 +26,13 @@ import { useRoomStore } from '../../src/stores/useRoomStore';
 import { COLORS, FONT_FAMILY, RADII, SPACING, sketchShadow } from '../../src/theme/tokens';
 import { resolveApiUrl } from '../../src/utils/platform';
 import { normalizeServerUrl } from '../../src/utils/serverUrl';
+
+const GAME_NAMES: Record<GameType, string> = {
+  ADEDONHA: 'Adedonha / Stop!',
+  IMPOSTOR: 'Quem é o Impostor?',
+  HORA_DO_RUSH: 'Hora do Rush',
+  RESPOSTA_SECRETA: 'Resposta Secreta',
+};
 
 export default function JoinRoomScreen() {
   const params = useLocalSearchParams<{ code?: string; api?: string }>();
@@ -145,7 +152,7 @@ export default function JoinRoomScreen() {
               ]}
             >
               <Text style={styles.previewGame}>
-                {preview.gameType === 'IMPOSTOR' ? 'Quem é o Impostor?' : 'Adedonha / Stop!'}
+                {GAME_NAMES[preview.gameType ?? 'ADEDONHA']}
               </Text>
               <Text style={styles.previewMeta}>
                 Anfitrião: {preview.hostNickname} · {preview.playerCount}/{preview.maxPlayers} jogadores

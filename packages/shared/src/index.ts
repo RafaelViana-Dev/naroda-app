@@ -5,3 +5,6 @@ export * from './catalog-data';
 export * from './avatar';
 export * from './rush';
 export * from './sintonia';
+export * from './bomba-data';
+export * from './bomba';
+export * from './secret';

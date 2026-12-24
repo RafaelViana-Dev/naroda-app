@@ -3,6 +3,7 @@ import {
   RUSH_DASH_COOLDOWN_MS,
   RUSH_DASH_COST,
   RUSH_DASH_DURATION_MS,
+  RUSH_FIRE_COOLDOWN_MS,
   RUSH_MAG_SIZE,
   RUSH_MAX_HP,
   RUSH_MAX_STAMINA,
@@ -10,6 +11,7 @@ import {
   RushEventKind,
   RushFrameSnapshot,
   RushPlayerSnapshot,
+  assistRushShot,
   getRushMapById,
 } from '@naroda/shared';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -178,6 +180,8 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
     localShotAngle: 0,
   });
 
+  const nextShotAtRef = useRef(0);
+  const queuedShotRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastInputSentAtRef = useRef(0);
   const killTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hitMarkerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -203,6 +207,7 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
       deactivateKeepAwakeSafe();
       void lockPortraitSafe();
       if (killTimerRef.current) clearTimeout(killTimerRef.current);
+      if (queuedShotRef.current) clearTimeout(queuedShotRef.current);
       if (hitMarkerTimerRef.current) clearTimeout(hitMarkerTimerRef.current);
       if (Platform.OS === 'web' && typeof screen !== 'undefined') {
         const ori = screen.orientation as { unlock?: () => void } | undefined;
@@ -290,6 +295,41 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
       });
     },
     [sendRushInput],
+  );
+
+  const fireShot = useCallback(
+    (angle: number) => {
+      if (queuedShotRef.current) clearTimeout(queuedShotRef.current);
+      queuedShotRef.current = null;
+      const now = Date.now();
+      // Toque antes da hora: guarda o tiro e dispara assim que a arma liberar
+      if (now < nextShotAtRef.current) {
+        queuedShotRef.current = setTimeout(() => fireShot(angle), nextShotAtRef.current - now);
+        return;
+      }
+      const snap = getLatestRushSnapshot();
+      const me = snap?.players.find((p) => p.playerId === localPlayerId && p.alive);
+      if (!me || !snap || snap.phase !== 'PLAYING' || me.reloading || me.ammo <= 0) return;
+      nextShotAtRef.current = now + RUSH_FIRE_COOLDOWN_MS;
+
+      // Mostra já o tiro com a assistência; o servidor recebe a mira original e decide
+      const lc = localControlRef.current;
+      const shownAngle = assistRushShot(
+        me.x,
+        me.z,
+        angle,
+        snap.players.filter((p) => p.alive && p.playerId !== localPlayerId),
+        getRushMapById(snap.mapId),
+      ).angle;
+      if (!lc.hasAimOverride) lc.aimAngle = shownAngle;
+      lc.aimLockUntil = now + 260;
+      lc.localShotSeq += 1;
+      lc.localShotAngle = shownAngle;
+      void triggerHapticLight();
+      rushAudio.playShoot(true);
+      sendRushAction({ action: 'SHOOT', angle, autoAim: false });
+    },
+    [localPlayerId, sendRushAction],
   );
 
   const triggerDash = useCallback(() => {
@@ -565,19 +605,13 @@ export function HoraDoRushScreen({ room, localPlayerId, onLeave }: HoraDoRushScr
               : me.aimAngle;
         const fireAngle = wasDragged ? draggedAngle : fallbackAim;
 
-        lc.aimAngle = fireAngle;
-        lc.aimLockUntil = now + 260;
-        lc.localShotSeq += 1;
-        lc.localShotAngle = fireAngle;
-        void triggerHapticLight();
-        rushAudio.playShoot(true);
-        sendRushAction({ action: 'SHOOT', angle: fireAngle, autoAim: false });
+        fireShot(fireAngle);
         emitInputThrottled(true);
       } else {
         setPressedBtn(null);
       }
     },
-    [emitInputThrottled, localPlayerId, sendRushAction],
+    [emitInputThrottled, fireShot, localPlayerId],
   );
 
   // Web DOM Pointer Events (multi-touch Safari/Chrome + Mouse Desktop com setPointerCapture)

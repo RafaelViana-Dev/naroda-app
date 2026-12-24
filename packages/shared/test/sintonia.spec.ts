@@ -114,8 +114,13 @@ describe('Sintonia: catálogo e sorteios', () => {
     });
   });
 
-  it('deixa o pacote +18 desligado por padrão', () => {
+  it('começa com os dois pacotes padrão ligados', () => {
     expect(DEFAULT_SINTONIA_CONFIG.packs).toEqual(['CLASSICOS', 'CHURRASCO_BR']);
+  });
+
+  it('não tem pacote nem carta +18', () => {
+    const text = JSON.stringify([SINTONIA_PACKS, SINTONIA_SPECTRUMS]);
+    expect(text).not.toMatch(/\+18|sem filtro|sexy|broxante|safado|bêbado|traição|ficada|beijar/i);
   });
 
   it('sorteia o alvo entre 8 e 92', () => {
@@ -124,18 +129,18 @@ describe('Sintonia: catálogo e sorteios', () => {
   });
 
   it('não repete espectros até esgotar o pacote e depois reembaralha', () => {
-    const size = SINTONIA_SPECTRUMS.filter((s) => s.pack === 'SEM_FILTRO').length;
+    const size = SINTONIA_SPECTRUMS.filter((s) => s.pack === 'AMIZADE').length;
     let used: string[] = [];
     const drawn: string[] = [];
     for (let i = 0; i < size; i += 1) {
-      const draw = drawSintoniaSpectrum(['SEM_FILTRO'], used, drawn);
-      expect(draw.spectrum.pack).toBe('SEM_FILTRO');
+      const draw = drawSintoniaSpectrum(['AMIZADE'], used, drawn);
+      expect(draw.spectrum.pack).toBe('AMIZADE');
       used = draw.usedIds;
       drawn.push(draw.spectrum.id);
     }
     expect(new Set(drawn).size).toBe(size);
 
-    const next = drawSintoniaSpectrum(['SEM_FILTRO'], used, drawn);
+    const next = drawSintoniaSpectrum(['AMIZADE'], used, drawn);
     expect(next.spectrum.id).not.toBe(drawn[drawn.length - 1]);
     expect(next.usedIds).toEqual([next.spectrum.id]);
   });

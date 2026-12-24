@@ -60,7 +60,7 @@ O grupo pode selecionar **1 ou mais pacotes** combinados:
 - **Clássicos & Cotidiano** *(ativado por padrão)* — ex.: *Cafona ↔ Chique*, *Frio ↔ Quente*, *Barato ↔ Caro*, *Inútil ↔ Indispensável*, *Silencioso ↔ Barulhento*.
 - **Churrasco & Rolê BR** *(ativado por padrão)* — ex.: *Pão-Duro ↔ Patrão*, *Rolê Tranquilo ↔ Rolê Caótico*, *Raiz ↔ Gourmet*, *Coisa de Jovem ↔ Coisa de Tiozão*.
 - **Cultura Pop & Opinião** — ex.: *Subestimado ↔ Superestimado*, *Herói ↔ Vilão*, *Obra-Prima ↔ Bomba*, *Fácil de Fazer ↔ Impossível*.
-- **Sem Filtro (+18 / Polêmico)** *(desativado por padrão)* — ex.: *Green Flag ↔ Red Flag*, *Contaria pra Mãe ↔ Levaria pro Túmulo*, *Dá pra Perdoar ↔ Imperdoável*.
+- **Amizade & Convivência** *(desativado por padrão)* — ex.: *Mico ↔ Orgulho*, *Mentirinha ↔ Mentira Cabeluda*, *Tímido ↔ Extrovertido*.
 
 > **Catálogo inicial mínimo:** `60+` pares de espectros curados em PT-BR, embaralhados com `fisherYatesShuffle` sem repetição durante a mesma partida.
 

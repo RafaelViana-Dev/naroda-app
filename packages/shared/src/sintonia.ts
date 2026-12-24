@@ -12,7 +12,7 @@ import { fisherYatesShuffle } from './utils';
 export type SintoniaMode = 'COOP' | 'TEAMS';
 export type SintoniaTeamId = 'A' | 'B';
 export type SintoniaSide = 'LEFT' | 'RIGHT';
-export type SintoniaPackId = 'CLASSICOS' | 'CHURRASCO_BR' | 'CULTURA_POP' | 'SEM_FILTRO';
+export type SintoniaPackId = 'CLASSICOS' | 'CHURRASCO_BR' | 'CULTURA_POP' | 'AMIZADE';
 export type SintoniaPoints = 0 | 2 | 3 | 4;
 
 export type SintoniaPhase =
@@ -142,9 +142,9 @@ export const SINTONIA_PACKS: readonly SintoniaPack[] = [
     enabledByDefault: false,
   },
   {
-    id: 'SEM_FILTRO',
-    name: 'Sem Filtro (+18)',
-    example: 'Green Flag ↔ Red Flag',
+    id: 'AMIZADE',
+    name: 'Amizade & Convivência',
+    example: 'Mico ↔ Orgulho',
     enabledByDefault: false,
   },
 ];
@@ -191,7 +191,7 @@ const SPECTRUM_PAIRS: Record<SintoniaPackId, readonly (readonly [string, string]
     ['Petisco', 'Prato Principal'],
     ['Sem Tempero', 'Temperado Demais'],
     ['Esvazia a Pista', 'Lota a Pista'],
-    ['Bebida Fraca', 'Bebida Forte'],
+    ['Pouco Doce', 'Doce Demais'],
     ['Coisa de Segunda', 'Coisa de Sexta'],
     ['Só no Brasil', 'No Mundo Todo'],
     ['Visita Rápida', 'Visita que Não Vai Embora'],
@@ -208,7 +208,7 @@ const SPECTRUM_PAIRS: Record<SintoniaPackId, readonly (readonly [string, string]
     ['Bomba', 'Obra-Prima'],
     ['Fácil de Fazer', 'Impossível'],
     ['Desconhecido', 'Famosíssimo'],
-    ['Filme de Criança', 'Filme de Adulto'],
+    ['Filme de Criança', 'Filme de Vovó'],
     ['Música pra Chorar', 'Música pra Dançar'],
     ['Flopou', 'Viralizou'],
     ['Realista', 'Pura Fantasia'],
@@ -222,23 +222,23 @@ const SPECTRUM_PAIRS: Record<SintoniaPackId, readonly (readonly [string, string]
     ['Perderia no Soco', 'Ganharia no Soco'],
     ['Não Dá Dinheiro', 'Dá Muito Dinheiro'],
   ],
-  SEM_FILTRO: [
-    ['Green Flag', 'Red Flag'],
-    ['Contaria pra Mãe', 'Levaria pro Túmulo'],
+  AMIZADE: [
+    ['Mico', 'Orgulho'],
     ['Dá pra Perdoar', 'Imperdoável'],
-    ['Corta o Clima', 'Esquenta o Clima'],
-    ['Assunto de 1º Encontro', 'Assunto Proibido'],
-    ['Não É Traição', 'É Traição'],
-    ['Broxante', 'Sexy'],
-    ['Faria Sóbrio', 'Só Bêbado'],
-    ['Vergonha Alheia', 'Orgulho'],
-    ['Ficada', 'Casamento'],
     ['Mentirinha', 'Mentira Cabeluda'],
-    ['Santinho', 'Safado'],
     ['Desapegado', 'Emocionado'],
-    ['Lugar Normal pra Beijar', 'Lugar Absurdo pra Beijar'],
-    ['Postaria no Feed', 'Apagaria do Celular'],
-    ['Ciúme Bobo', 'Ciúme com Razão'],
+    ['Contaria pra Todo Mundo', 'Guardaria Segredo'],
+    ['Colega', 'Melhor Amigo'],
+    ['Atrasado', 'Adiantado'],
+    ['Fofoca Leve', 'Fofoca Bombástica'],
+    ['Tímido', 'Extrovertido'],
+    ['Bagunceiro', 'Organizado'],
+    ['Faria Sozinho', 'Só com a Galera'],
+    ['Elogio Fraco', 'Elogio Inesquecível'],
+    ['Assunto Leve', 'Assunto que Dá Briga'],
+    ['Criança Faz', 'Só Adulto Resolve'],
+    ['Postaria na Hora', 'Nunca Postaria'],
+    ['Drama à Toa', 'Drama com Razão'],
   ],
 };
 

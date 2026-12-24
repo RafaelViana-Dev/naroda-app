@@ -446,6 +446,9 @@ describe('RushEngine (Hora do Rush)', () => {
       0,
     );
     const ana = state.players.get('p-1')!;
+    // Longe um do outro para a assistência de tiro não entrar neste teste
+    Object.assign(ana, { x: -14.2, z: -6.5 });
+    Object.assign(state.players.get('p-2')!, { x: 14.2, z: 6.5 });
 
     // Dash respeita angle explícito independentemente da direção atual do analógico
     RushEngine.handleInput(state, 'p-1', { moveX: 1, moveZ: 0, isAiming: false }, now);
@@ -501,5 +504,39 @@ describe('RushEngine (Hora do Rush)', () => {
     expect(ana.ammo).toBe(ammoBefore - 1);
     expect(state.bullets.length).toBe(bulletsBefore);
     expect(state.pendingEvents.slice(eventsBefore).some((e) => e.kind === 'WALL_HIT')).toBe(true);
+  });
+
+  it('Rush: tiro raspando acerta quem corre de lado e a folga de rede não aumenta a cadência', () => {
+    const players = makePlayers(['Ana', 'Beto']);
+    let now = 30_000;
+    const state = RushEngine.createMatch(
+      1,
+      players,
+      { ...DEFAULT_RUSH_SETTINGS, mapSelection: 'praca-churrasco' },
+      null,
+      now,
+      0,
+    );
+    state.map = { ...state.map, obstacles: [] };
+    const beto = state.players.get('p-2')!;
+    Object.assign(state.players.get('p-1')!, { x: -5, z: 0 });
+    Object.assign(beto, { x: 5, z: -3 });
+    RushEngine.handleInput(state, 'p-2', { moveX: 0, moveZ: 1 }, now);
+    now += 33;
+    RushEngine.tick(state, players, now);
+
+    const aimAtBeto = Math.atan2(beto.z, beto.x + 5);
+    expect(RushEngine.handleAction(state, 'p-1', { action: 'SHOOT', angle: aimAtBeto }, now)).toBe(true);
+    for (let i = 0; i < 12; i += 1) RushEngine.tick(state, players, (now += 33));
+    expect(beto.hp).toBe(RUSH_MAX_HP - 40);
+
+    const start = now;
+    const fire = (at: number) =>
+      RushEngine.handleAction(state, 'p-1', { action: 'SHOOT', angle: Math.PI }, at);
+    expect(fire(start)).toBe(true);
+    expect(fire(start + 150)).toBe(false);
+    expect(fire(start + 200)).toBe(true);
+    expect(fire(start + 400)).toBe(false);
+    expect(fire(start + 440)).toBe(true);
   });
 });
